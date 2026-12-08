@@ -1,0 +1,515 @@
+<!doctype html>
+<!--
+  Kritzel-Riff: ein Korallenriff für gemalte Tiere.
+  Unterwasserwelt: Abyssal Garden von Maksymilian Dendura, https://github.com/Noniv/abyssal-garden
+  MIT License, Copyright (c) 2026 Maksymilian Dendura. Lizenztext im Menü unter „Lizenz“ und in LICENSE.
+-->
+<html lang=de>
+<head>
+<meta charset=utf-8>
+<title>Kritzel-Riff</title>
+<meta name="claude:search" content="Ein gemeinsames 3D-Korallenriff, in dem gemalte Tiere von Freunden schwimmen, schweben und krabbeln. Man lädt ein Foto einer Zeichnung hoch oder malt direkt, gibt dem Tier einen Namen und auf Wunsch ein Geräusch, und taucht dann frei mit WASD oder per Tour durch das Riff. Ähnlich einem Kritzel-Aquarium oder Drawquarium, gebaut auf der Unterwasserwelt Abyssal Garden.">
+<meta name=viewport content="width=device-width,initial-scale=1">
+<meta name=theme-color content=#03131c>
+<style>
+/* Kritzel-Riff, plan for its own parts (toolbar, panels, form, card):
+   VOICE: friendly plain German in the du-form, short sentences, no jargon.
+   IDEA: a shared coral reef that friends fill with their drawings; the controls float over the water like a diver's slate.
+   PICTURE: the 3D reef stays the hero; panels are dark glass with soft cyan edges, previews sit on a patch of sea.
+   COLOUR: deep-sea navy #03131c, cyan #9ff6ff for choices and focus, coral orange only for the one main action, red for removing.
+   TYPE: the system's rounded sans where it has one, sentence case, bold names, inputs at 16px or more.
+   LAYOUT: toolbar docked at the bottom, panels on the right, the form in three numbered steps, the main action last. */
+/* The class on <body> is the state of the page:
+   l = loading, m = menu, g = in the scene (g p while the mouse is captured), l e = failed to start */
+html { background: #03131c; }
+body {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%; margin: 0; overflow: hidden;
+  background: radial-gradient(#0b3a4d, #03131c 70%);
+  font: 700 clamp(13px, .7vw + .9vh, 36px)/1.4 system-ui, sans-serif; color: #e8fbff;
+  -webkit-user-select: none; user-select: none;
+}
+/* a phone held upright gets the whole page turned on its side, so the scene is always landscape */
+@media (orientation: portrait) and (pointer: coarse) {
+  html:not(.handy) body { width: 100dvh; height: 100dvw; transform-origin: 0 0; transform: rotate(90deg) translateY(-100%); }
+}
+
+/* the scene: blurred and dimmed behind the menu, comes into focus when you dive */
+#c { /* Kritzel-Riff: only the scene canvas, not the form's preview, pad or QR code */
+  position: absolute; width: 100%; height: 100%; touch-action: none; cursor: crosshair;
+  transition: filter 1s, transform 1s, opacity 2s;
+}
+body:not(.g) #c { filter: blur(1vmax) brightness(.5); transform: scale(1.06); }
+.l #c { opacity: 0; }
+
+/* menu: the loading bar and the buttons share one grid cell, so nothing jumps when they swap */
+#m {
+  position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: min(2.2em, 6vmin);
+  padding: 1em 1em 4.5em; text-align: center; background: radial-gradient(#03131c00 30%, #03131ccc);
+  transition: opacity .5s, visibility .5s;
+}
+.g #m, .m #l, .l #g { opacity: 0; visibility: hidden; }
+h1 {
+  margin: 0; font: 900 4.4em/1 system-ui, sans-serif; letter-spacing: .05em; text-transform: uppercase;
+  color: #0000; background: linear-gradient(#fff 25%, #7ff3ff 60%, #14a9c4);
+  -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 .06em .2em #000c);
+}
+p { margin: 0; }
+#a { display: grid; width: 27em; max-width: 100%; }
+#a > * { grid-area: 1/1; transition: opacity .8s, visibility .8s; }
+#s, #w, #q, #k, #h { font-size: .8em; letter-spacing: .12em; text-transform: uppercase; }
+#w { margin-top: 1.2em; color: #7ff3ff; text-wrap: balance; }
+
+/* loading bar */
+#p {
+  height: .5em; margin: .4em 0 1em; overflow: hidden; border-radius: 1em; background: #03131c;
+  box-shadow: 0 0 0 2px #7ff3ff80, 0 0 1.5em #14a9c4;
+}
+#b {
+  display: block; height: 100%; background: linear-gradient(90deg, #14a9c4, #9ff6ff);
+  transform: scaleX(0); transform-origin: 0; will-change: transform;
+}
+.e #p { visibility: hidden; }
+.e #s { font-size: 1.1em; letter-spacing: 0; text-transform: none; }
+
+/* buttons */
+button, a {
+  display: flex; align-items: center; justify-content: center; gap: .6em; padding: .8em 1.4em; border: 0;
+  border-radius: .5em; background: #fff; box-shadow: inset 0 -.2em #0003, 0 .3em 1em #0009;
+  font: 800 1em/1.2 system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; text-decoration: none;
+  color: #03222d; cursor: pointer; transition: transform .12s, filter .12s;
+}
+button:hover, a:hover { transform: translateY(-.12em); filter: brightness(1.15); }
+button:active, a:active { transform: translateY(.1em); filter: brightness(.9); }
+:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+#g { display: grid; gap: min(1.2em, 3.5vmin); }
+#d {
+  padding: .9em; background: linear-gradient(#9ff6ff, #19c3d6); font-size: 1.3em;
+  box-shadow: inset 0 -.2em #0003, 0 0 2em #19c3d6b3;
+}
+
+/* GitHub and Ko-fi: always at the bottom of the menu, in their own colours */
+#f { position: absolute; left: 0; right: 0; bottom: 1.5em; display: flex; justify-content: center; gap: 1em; font-size: .8em; }
+a + a { background: #ff5e5b; color: #fff; }
+svg { width: 1.5em; height: 1.5em; fill: currentColor; }
+
+/* dark plates under the dive button: detail level, list of controls, touch hint */
+#q, #k, #h { padding: 1em 1.6em; border-radius: .7em; background: #03131cb3; }
+
+/* detail level: three buttons in a row, the current one lit */
+#q { display: flex; align-items: center; gap: .4em; padding: .4em; }
+#q span { flex: 1; color: #7ff3ff; }
+#q button { flex: 1.2; padding: .7em 0; background: none; box-shadow: none; color: #e8fbff; }
+#q button:hover { background: #7ff3ff33; }
+#q .on { background: linear-gradient(#9ff6ff, #19c3d6); box-shadow: inset 0 -.2em #0003; color: #03222d; pointer-events: none; }
+
+/* list of controls: two groups, key caps right-aligned against their labels */
+#k { display: flex; justify-content: center; gap: 2em; text-align: left; }
+#k p { display: grid; grid-template-columns: auto auto; align-content: start; align-items: center; gap: .55em .9em; }
+#k p + p { padding-left: 2em; border-left: 2px solid #7ff3ff40; }
+#k i { display: flex; justify-self: end; align-items: center; gap: .25em; font-style: normal; }
+#k b {
+  min-width: 1.1em; padding: .2em .5em; border-radius: .35em; background: #e8fbff;
+  box-shadow: inset 0 -.15em #0004; color: #03222d; text-align: center;
+}
+#h { display: none; }
+@media (pointer: coarse), (max-height: 30em) {
+  #k { display: none; }
+}
+@media (pointer: coarse) {
+  #h { display: block; }
+}
+
+/* in the scene: a small menu button (hidden while the mouse is captured, Esc does the same) and the stats line */
+#o {
+  position: absolute; top: .6em; right: .6em; display: none; padding: .3em .6em; background: #03222dd9;
+  box-shadow: inset 0 0 0 2px #7ff3ff, 0 .3em 1em #0009; font-size: 1.3em; color: #e8fbff; opacity: .8;
+}
+.g #o { display: flex; }
+.p #o { display: none; }
+#i {
+  position: absolute; top: 1em; left: 1.2em; margin: 0; font: .8em/1.6 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap; text-shadow: 0 1px 4px #000; pointer-events: none;
+}
+
+/* ===================== Kritzel-Riff (not part of the original) ===================== */
+:root {
+  --kf: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; --ink: #e8fbff; --mute: #b5d9e1; --cy: #9ff6ff; --cy2: #19c3d6;
+  --line: #7ff3ff2e; --sea: radial-gradient(120% 90% at 50% 0%, #134a5e, #062230 70%); --c1: #ffd27a; --c2: #ff8a4c; --red: #e8453c;
+}
+#sub { margin-top: -.4em; color: #9ff6ff; font-size: 1.1em; letter-spacing: .06em; text-shadow: 0 2px 8px #000a; }
+#f { bottom: 2.7em; }
+#cr { position: absolute; left: 0; right: 0; bottom: .7em; margin: 0; font-size: .62em; font-weight: 600; color: #e8fbffaa; }
+#cr button { display: inline; padding: 0; background: none; box-shadow: none; color: #9ff6ff; font: inherit; letter-spacing: 0; text-transform: none; text-decoration: underline; }
+#ttl, #tb, #lbl, .pn, #card { display: none; }
+.g #ttl, .g #lbl { display: block; }
+.g #tb { display: flex; }
+.p #ttl, .p #tb, .p .pn, .p #card { display: none !important; }
+[hidden] { display: none !important; }
+.ic { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#ttl { position: absolute; top: .55em; left: .9em; margin: 0; font: 900 1.45em/1.1 var(--kf); letter-spacing: .02em; text-shadow: 0 2px 10px #000c; pointer-events: none; }
+#ttl small { display: block; margin-top: .3em; font-size: .5em; font-weight: 700; letter-spacing: 0; color: var(--cy); }
+
+/* every Kritzel button: sentence case, rounded, quiet until it matters */
+#tb button, .pn button, #card button, #toast button, .pn .sfile {
+  min-height: 2.75em; padding: .55em .9em; border-radius: .75em; background: #7ff3ff12; box-shadow: inset 0 0 0 1px #7ff3ff38;
+  font: 700 .84em/1.2 var(--kf); letter-spacing: 0; text-transform: none; color: var(--ink); transition: background .15s, color .15s, box-shadow .15s;
+}
+#tb button:hover, .pn button:hover, #card button:hover, .pn .sfile:hover { background: #7ff3ff26; transform: none; filter: none; }
+.pn button:active, #card button:active, #tb button:active { transform: scale(.97); }
+.pn button.on { background: linear-gradient(var(--cy), var(--cy2)); color: #03222d; box-shadow: inset 0 -.15em #0002; }
+.pn .pri, #card .pri, #tb .pri { background: linear-gradient(var(--c1), var(--c2)); color: #2b1600; box-shadow: inset 0 -.18em #0002, 0 .3em 1.2em #ff8a4c40; }
+.pn .pri:hover, #card .pri:hover, #tb .pri:hover { background: linear-gradient(#ffe0a0, #ff9a62); }
+.pn button:disabled { opacity: .45; cursor: default; }
+.warn, #list .warn, #card .warn { background: linear-gradient(#ff8a7a, var(--red)) !important; color: #fff !important; box-shadow: none !important; }
+
+/* toolbar: a dock at the bottom, icon over label */
+#tb { position: absolute; left: 50%; bottom: .9em; transform: translateX(-50%); align-items: stretch; gap: .2em; padding: .35em; border-radius: 1.2em;
+  background: #03131cc9; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 0 0 1px var(--line), 0 .6em 2em #0009; }
+#tb button { flex-direction: column; gap: .3em; min-width: 5.2em; padding: .55em .7em .5em; background: none; box-shadow: none; color: var(--mute); font-size: .76em; white-space: nowrap; }
+#tb .ic { width: 1.6em; height: 1.6em; stroke-width: 1.8; }
+#tb button:hover { color: #fff; }
+#tb button.on { color: var(--cy); background: #7ff3ff17; }
+#tb .pri { color: #2b1600; }
+#tb .sep { width: 1px; margin: .5em .15em; background: var(--line); }
+
+/* panels */
+.pn { position: absolute; right: .9em; top: .9em; bottom: 5.6em; width: 23em; max-width: calc(100% - 1.8em); box-sizing: border-box; overflow: auto; overscroll-behavior: contain;
+  padding: 1.3em 1.3em 1.5em; border-radius: 1.2em; background: linear-gradient(#072433f2, #03131cf2); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  box-shadow: 0 0 0 1px var(--line), 0 1em 3em #000a; font: 500 .9em/1.45 var(--kf); color: var(--ink); -webkit-user-select: text; user-select: text;
+  scrollbar-width: thin; scrollbar-color: #7ff3ff40 transparent; }
+.g .pn.open { display: block; }
+.pn h2 { margin: 0 2.4em .35em 0; font: 800 1.45em/1.15 var(--kf); color: #fff; overflow-wrap: anywhere; }
+.pn .t { color: var(--mute); }
+.pn [data-close] { position: absolute; top: .75em; right: .75em; width: 2.75em; padding: 0; border-radius: 50%; }
+.pn label, .pn .lab { display: block; margin: 1.1em 0 .45em; font-size: .9em; font-weight: 700; color: var(--cy); }
+.pn .opt { font-weight: 500; color: var(--mute); }
+.pn .row { display: flex; gap: .4em; }
+.pn .row > button { flex: 1; }
+.note { margin-top: .6em; font-size: .85em; color: var(--mute); }
+.note:empty { display: none; }
+
+/* the form in steps */
+.step { margin-top: 1.3em; padding-top: 1.1em; border-top: 1px solid var(--line); }
+.step h3 { display: flex; align-items: center; gap: .55em; margin: 0 0 .8em; font: 800 1.1em/1.2 var(--kf); color: #fff; }
+.step h3 b { display: grid; place-items: center; width: 1.75em; height: 1.75em; border-radius: 50%; background: linear-gradient(var(--cy), var(--cy2)); color: #03222d; font-size: .82em; }
+.step h3 + label, .step h3 + .lab, .step h3 + .file { margin-top: 0 !important; }
+.seg { display: flex; gap: .2em; padding: .22em; border-radius: .95em; background: #0000004d; box-shadow: inset 0 0 0 1px var(--line); }
+.seg > button { flex: 1; min-width: 0; padding-left: .3em; padding-right: .3em; background: none; box-shadow: none; }
+.chips { display: flex; flex-wrap: wrap; gap: .35em; }
+.chips > button { flex: 1 1 auto; }
+.pn input[type=text], .pn input[type=password] { width: 100%; min-width: 0; box-sizing: border-box; min-height: 2.75em; padding: .55em .85em; border: 0; border-radius: .75em;
+  background: #e8fbff; color: #03222d; font: 600 1em var(--kf); }
+.pn input::placeholder { color: #03222d73; }
+.pn input[type=range] { display: block; width: 100%; margin: .2em 0; accent-color: var(--cy2); }
+#thrV { float: right; color: var(--ink); font-variant-numeric: tabular-nums; }
+.file { position: relative; display: flex !important; flex-direction: column; align-items: center; gap: .25em; margin: .8em 0 0 !important; padding: 1.3em 1em;
+  border: 2px dashed #7ff3ff66; border-radius: .95em; background: #7ff3ff0d; color: var(--ink) !important; font-size: 1em !important; text-align: center; cursor: pointer; transition: background .15s, border-color .15s; }
+.file:hover { background: #7ff3ff1a; border-color: var(--cy); }
+.file:focus-within { outline: 3px solid #fff; outline-offset: 2px; }
+.file .ic { width: 1.9em; height: 1.9em; margin-bottom: .15em; color: var(--cy); }
+.file small { color: var(--mute); font-weight: 500; }
+.file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+#pad { display: block; width: 100%; margin-top: .8em; border-radius: .95em; background: #fff; touch-action: none; }
+#padTools { flex-wrap: wrap; margin-top: .5em; }
+#padTools [data-c] { flex: 0 0 2.75em; width: 2.75em; padding: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 2px #fff6; }
+#padTools [data-c].on { box-shadow: inset 0 0 0 2px #fff6, 0 0 0 3px var(--cy); }
+#padTools [data-c="#ffffff"], #padTools #padClr { flex: 1; width: auto; border-radius: .75em; background: #7ff3ff12; box-shadow: inset 0 0 0 1px #7ff3ff38; }
+#padTools [data-c="#ffffff"].on { background: linear-gradient(var(--cy), var(--cy2)); color: #03222d; }
+.prev { display: grid; place-items: center; min-height: 9em; margin-bottom: .9em; border-radius: .95em; background: var(--sea); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.prev canvas { max-width: 100%; max-height: 14em; }
+#anim { touch-action: none; cursor: crosshair; }
+#prevHint { padding: 1em; color: var(--mute); text-align: center; }
+#rigTools [data-r]::before { content: ''; flex: none; width: .75em; height: .75em; border-radius: 50%; background: #ff9b3d; }
+#rigTools [data-r="2"]::before { background: #3da5ff; }
+#rigTools [data-r="0"]::before { background: none; box-shadow: inset 0 0 0 2px currentColor; }
+#rigTools button { gap: .4em; }
+.link { min-height: 0 !important; margin-top: .3em; padding: .5em 0 !important; background: none !important; box-shadow: none !important; color: var(--cy) !important; text-decoration: underline; text-underline-offset: .2em; }
+#sndRow { flex-wrap: wrap; }
+#sndRow > * { flex: 1 1 auto; }
+#sRec::before { content: ''; width: .7em; height: .7em; border-radius: 50%; background: #ff5a3a; }
+#sRec.rec { background: linear-gradient(#ff8a7a, var(--red)); color: #fff; animation: kRec 1s ease-in-out infinite; }
+#sRec.rec::before { border-radius: .1em; background: #fff; }
+@keyframes kRec { 50% { box-shadow: 0 0 0 .35em #ff5a3a44; } }
+#sDel { flex: 0 0 2.75em; padding: 0; }
+.pn .sfile { position: relative; display: flex; align-items: center; justify-content: center; gap: .4em; margin: 0; box-sizing: border-box; white-space: nowrap; cursor: pointer; }
+.sfile input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+#sInfo { font-variant-numeric: tabular-nums; }
+.acts { display: flex; gap: .5em; margin-top: 1.5em; }
+.acts > button { flex: 1; }
+.acts > .big { flex: 2; min-height: 3.2em; font-size: 1em; }
+
+/* list of residents */
+#list { display: grid; gap: .45em; margin-top: 1em; }
+#list .li { display: flex; align-items: center; gap: .3em; padding: .3em; border-radius: .95em; background: #7ff3ff0b; box-shadow: inset 0 0 0 1px var(--line); }
+#list .go { flex: 1; min-width: 0; justify-content: flex-start; gap: .75em; padding: .2em .4em .2em .2em; background: none; box-shadow: none; text-align: left; font-size: .95em; }
+#list .go:hover { background: #7ff3ff14; }
+#list .go img { flex: none; width: 3.4em; height: 3.4em; box-sizing: border-box; padding: .25em; border-radius: .65em; object-fit: contain; background: var(--sea); }
+#list .go span { min-width: 0; font-weight: 800; overflow-wrap: anywhere; }
+#list small { display: block; margin-top: .1em; color: var(--mute); font-weight: 500; font-size: .85em; }
+#list .li > button:not(.go) { flex: none; width: 2.75em; padding: 0; }
+#list .li > button.warn { width: auto; padding: 0 .7em; }
+#adm { margin-top: 1.4em; padding-top: 1em; border-top: 1px solid var(--line); }
+#adm summary { cursor: pointer; color: var(--cy); font-weight: 700; }
+#adm .row { margin-top: .6em; }
+#adm input { flex: 1; }
+#adm .row > button { flex: none; }
+#places { display: grid; gap: .4em; margin-top: 1em; }
+#places button { justify-content: flex-start; gap: .7em; text-align: left; font-size: .95em; }
+#places button b { display: grid; place-items: center; flex: none; width: 1.9em; height: 1.9em; border-radius: .55em; background: #7ff3ff26; color: var(--cy); }
+#places small { margin-left: auto; color: var(--mute); font-weight: 500; }
+#bRide { width: 100%; margin-top: .9em; }
+#qr { display: grid; place-items: center; margin: 1em 0; padding: 1em; border-radius: 1em; background: #fff; }
+#qr img, #qr canvas { width: 100%; max-width: 15em; height: auto; image-rendering: pixelated; }
+
+/* names over the animals */
+#lbl { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#lbl span { position: absolute; left: 0; top: 0; padding: .15em .65em; border-radius: 1em; background: #03131c99; color: #fff; font: 800 .8em/1.4 var(--kf);
+  white-space: nowrap; text-shadow: 0 1px 3px #000; transition: opacity .4s; will-change: transform; }
+#lbl span.nn { padding: 0; background: none; color: #0000; text-shadow: none; font-size: 0; }
+#lbl span::before { content: attr(data-emo); position: absolute; left: 50%; bottom: 100%; min-width: 1.1em; padding: 0 .35em; border-radius: 1em; background: #fff; color: #03222d;
+  font: 900 1rem/1.35 var(--kf); text-align: center; text-shadow: none; box-shadow: 0 .2em .6em #0006; opacity: 0; transform: translate(-50%, .4em) scale(.4); transition: opacity .25s, transform .25s; }
+#lbl span[data-emo]::before { opacity: 1; transform: translate(-50%, -.2em) scale(1); animation: kEmo 1.4s ease-in-out infinite; }
+#lbl span.nn[data-emo]::before { bottom: 0; }
+@keyframes kEmo { 50% { translate: 0 -.25em; } }
+#lbl span.talk::after { content: ' ♪'; display: inline-block; animation: kNote .5s ease-in-out infinite alternate; }
+@keyframes kNote { to { transform: translateY(-.25em) rotate(12deg); } }
+#food { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+body:not(.g) #food { display: none; }
+#bFeed.shake .ic { animation: kShake .45s ease-in-out; }
+@keyframes kShake { 25% { transform: rotate(-28deg) translateY(-.15em); } 60% { transform: rotate(18deg); } }
+#fd { position: absolute; inset: 0; background: #021018; opacity: 0; pointer-events: none; transition: opacity .3s; }
+#fd.on { opacity: 1; }
+
+/* card for a clicked animal */
+#card { position: absolute; width: 16em; padding: .8em; border-radius: 1.2em; background: linear-gradient(#072433f5, #03131cf5); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  box-shadow: 0 0 0 1px var(--line), 0 1em 3em #000a; font: 500 .88em/1.4 var(--kf); }
+#card.open { display: block; }
+#card .pic { display: grid; place-items: center; height: 8.5em; margin-bottom: .75em; border-radius: .85em; background: var(--sea); }
+#card img { max-width: 90%; max-height: 7.6em; object-fit: contain; }
+#cClose { position: absolute; top: 1.2em; right: 1.2em; width: 2.75em; padding: 0; border-radius: 50%; background: #03131cb3; }
+#card b { display: block; padding: 0 .2em; font: 800 1.35em/1.15 var(--kf); overflow-wrap: anywhere; }
+#cBy { margin: .2em .2em 0; color: var(--cy); font-weight: 700; }
+#cInfo { margin: .3em .2em 0; color: var(--mute); font-size: .92em; }
+#cTrait { margin: .45em .2em .85em; padding: .45em .65em; border-radius: .7em; background: #7ff3ff12; color: var(--mute); font-size: .92em; }
+#cTrait b { display: inline; padding: 0; font: 800 1em/1.3 var(--kf); color: var(--cy); }
+#card .row { display: flex; gap: .35em; }
+#card .row + .row { margin-top: .35em; }
+#card .row button { flex: 1; padding-left: .4em; padding-right: .4em; white-space: nowrap; }
+
+/* the tour: who is on screen, and how long until the next one */
+#tour { position: absolute; left: 50%; top: .9em; z-index: 4; display: flex; align-items: center; gap: .6em; max-width: calc(100% - 2em); box-sizing: border-box;
+  padding: .45em .45em .45em .5em; overflow: hidden; border-radius: 1.1em; background: #03131cd9; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  box-shadow: 0 0 0 1px var(--line), 0 .5em 2em #0008; font: 500 .85em/1.3 var(--kf); transform: translateX(-50%); }
+.p #tour, body:not(.g) #tour { display: none; }
+#tour img { flex: none; width: 2.8em; height: 2.8em; box-sizing: border-box; padding: .2em; border-radius: .65em; object-fit: contain; background: var(--sea); }
+#tour p { min-width: 0; margin: 0 .4em 0 0; }
+#tour b { display: block; font: 800 1.1em/1.2 var(--kf); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tour small { display: block; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tour button { flex: none; min-height: 2.6em; padding: .4em .9em; border-radius: .75em; background: #7ff3ff12; box-shadow: inset 0 0 0 1px #7ff3ff38; color: var(--ink); font: 700 .95em/1.2 var(--kf); letter-spacing: 0; text-transform: none; }
+#tour button:hover { background: #7ff3ff26; transform: none; filter: none; }
+#tStop { width: 2.6em; padding: 0 !important; border-radius: 50% !important; }
+#tBar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: linear-gradient(90deg, var(--cy2), var(--cy)); transform-origin: 0; transform: scaleX(0); }
+@keyframes kTour { to { transform: scaleX(1); } }
+#toast { position: absolute; left: 50%; top: .9em; z-index: 5; display: flex; align-items: center; gap: .5em; max-width: 90%; padding: .7em .8em .7em 1.2em; border-radius: 2em;
+  background: #e8fbff; color: #03222d; font: 700 1em/1.3 var(--kf); box-shadow: 0 .5em 2em #0008; transform: translate(-50%, -180%); transition: transform .35s; pointer-events: none; }
+#toast:not(:has(button)) { padding-right: 1.2em; }
+#toast.show { transform: translate(-50%, 0); pointer-events: auto; }
+#toast button { min-height: 2.4em; padding: .35em .9em; border-radius: 2em; background: #03222d; color: #e8fbff; box-shadow: none; }
+#lic { max-width: 38em; padding: 1.5em; border: 0; border-radius: 1em; background: #03131c; color: #e8fbff; box-shadow: 0 0 0 1px #7ff3ff60, 0 1em 4em #000; }
+#lic::backdrop { background: #000a; }
+#lic pre { margin: 0 0 1em; white-space: pre-wrap; font: 500 .72em/1.5 ui-monospace, Consolas, monospace; -webkit-user-select: text; user-select: text; }
+@media (pointer: coarse) {
+  #tb button { min-width: 4.6em; padding: .5em .5em .45em; }
+  .pn input[type=text], .pn input[type=password] { font-size: max(16px, 1em); } /* smaller makes iPhones zoom in */
+}
+/* phone page (#handy): just the form, scrolling like a normal page */
+html.handy body { position: static; height: auto; min-height: 100%; overflow: auto; font-size: 16px; }
+html.handy #c, html.handy #m, html.handy #o, html.handy #i, html.handy #tb, html.handy #ttl, html.handy #lbl, html.handy #card, html.handy #fd { display: none !important; }
+html.handy #pAdd { display: block; position: static; width: calc(100% - 1.5em); max-width: 30em; margin: .75em auto 3em; }
+html.handy #pAdd [data-close] { display: none; }
+</style>
+</head>
+<body class=l>
+<svg aria-hidden=true style="position:absolute;width:0;height:0;overflow:hidden">
+  <symbol id=i-plus viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id=i-phone viewBox="0 0 24 24"><rect x=6.5 y=2.5 width=11 height=19 rx=2.5 /><path d="M11 18.5h2"/></symbol>
+  <symbol id=i-fish viewBox="0 0 24 24"><path d="M2.5 12c3-4.8 9.5-6.3 13.5-2.6L20.5 6v12L16 14.6C12 18.3 5.5 16.8 2.5 12z"/><circle cx=8 cy=11 r=.6 /></symbol>
+  <symbol id=i-pin viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx=12 cy=10 r=2.3 /></symbol>
+  <symbol id=i-tour viewBox="0 0 24 24"><path d="M3 17c3.5 0 4-10 8-10s3.5 10 7 10"/><path d="M18 13.5 21 17l-3.5 2.5"/></symbol>
+  <symbol id=i-tag viewBox="0 0 24 24"><path d="M3.5 12.5V4h8.5l9 9-8.5 8.5z"/><circle cx=8 cy=8.5 r=1.3 /></symbol>
+  <symbol id=i-snd viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+  <symbol id=i-x viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id=i-cam viewBox="0 0 24 24"><path d="M3.5 8h3.5l2-3h6l2 3h3.5v11h-17z"/><circle cx=12 cy=13 r=3.5 /></symbol>
+  <symbol id=i-play viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></symbol>
+  <symbol id=i-trash viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
+  <symbol id=i-edit viewBox="0 0 24 24"><path d="M4 20h4.5L19.5 9 15 4.5 4 15.5z"/><path d="M13 6.5l4.5 4.5"/></symbol>
+  <symbol id=i-feed viewBox="0 0 24 24"><path d="M8.5 11h7l-1 9.5h-5z"/><path d="M9.5 11V8.5a2.5 2.5 0 0 1 5 0V11"/><path d="M9 3.5h.01M12 2h.01M15 3.5h.01M6.5 6h.01M17.5 6h.01"/></symbol>
+  <symbol id=i-eye viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx=12 cy=12 r=3 /></symbol>
+</svg>
+<canvas id=c></canvas>
+<canvas id=food aria-hidden=true></canvas>
+<div id=m>
+  <h1>Kritzel-Riff</h1>
+  <p id=sub>Ein Korallenriff voller gemalter Tiere</p>
+  <div id=a>
+    <div id=l><div id=p><i id=b></i></div><p id=s>Abtauchen …</p><p id=w hidden>Am besten in Google Chrome oder Edge</p></div>
+    <div id=g>
+      <button id=d>Abtauchen</button>
+      <p id=q><span>Detail</span><button>Niedrig</button><button>Mittel</button><button>Hoch</button></p>
+      <div id=k>
+        <p>
+          <i><b>W</b><b>A</b><b>S</b><b>D</b></i>Schwimmen
+          <i><b>Q</b><b>E</b></i>Ab/auf
+          <i><b>Shift</b></i>Schneller
+          <i><b>Maus</b></i>Umsehen
+          <i><b>1</b>–<b>6</b></i>Orte
+        </p>
+        <p>
+          <i><b>T</b></i>Tour
+          <i><b>N</b></i>Namen
+          <i><b>G</b></i>Füttern
+          <i><b>F</b></i>Vollbild
+          <i><b>Esc</b></i>Menü
+          <i><b>M</b></i>Ton
+        </p>
+      </div>
+      <p id=h>Halten zum Schwimmen · wischen zum Lenken · zweiter Finger: schneller · tippen auf ein Tier</p>
+    </div>
+  </div>
+  <p id=f>
+    <a href=https://github.com/Noniv/abyssal-garden target=_blank rel=noopener title="Abyssal Garden auf GitHub"><svg viewBox="0 0 16 16"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>Original</a>
+    <a href=https://ko-fi.com/noniv target=_blank rel=noopener title="Den Macher von Abyssal Garden unterstützen"><svg viewBox="0 0 24 24"><path fill-rule=evenodd d="M2 5h16.5a4.5 4.5 0 0 1 0 9H17a6 6 0 0 1-6 5H8a6 6 0 0 1-6-6zM17 8v3h1.5a1.5 1.5 0 0 0 0-3zM9.5 15.5 5.9 12a2.2 2.2 0 0 1 3.6-2.5 2.2 2.2 0 0 1 3.6 2.5z"/></svg>Unterstützen</a>
+  </p>
+  <p id=cr>Unterwasserwelt: <b>Abyssal Garden</b> von Maksymilian Dendura · MIT-Lizenz · <button id=bLic>Lizenz</button></p>
+</div>
+<button id=o aria-label=Menü>≡</button>
+<div id=lbl aria-hidden=true></div>
+<div id=fd></div>
+<p id=ttl>Kritzel-Riff<small id=cnt></small></p>
+<nav id=tb aria-label="Riff">
+  <button id=bAdd class=pri title="Neues Tier"><svg class=ic aria-hidden=true><use href=#i-plus /></svg><span>Neues Tier</span></button>
+  <button id=bQr title="Vom Handy hochladen"><svg class=ic aria-hidden=true><use href=#i-phone /></svg><span>Vom Handy</span></button>
+  <i class=sep aria-hidden=true></i>
+  <button id=bList title="Alle Bewohner (B)"><svg class=ic aria-hidden=true><use href=#i-fish /></svg><span>Bewohner</span></button>
+  <button id=bPlaces title="Orte im Riff (1–6)"><svg class=ic aria-hidden=true><use href=#i-pin /></svg><span>Orte</span></button>
+  <button id=bTour title="Von Tier zu Tier (T)"><svg class=ic aria-hidden=true><use href=#i-tour /></svg><span>Tour</span></button>
+  <button id=bFeed title="Futter streuen (G)"><svg class=ic aria-hidden=true><use href=#i-feed /></svg><span>Füttern</span></button>
+  <i class=sep aria-hidden=true></i>
+  <button id=bNames class=on title="Namen (N)"><svg class=ic aria-hidden=true><use href=#i-tag /></svg><span>Namen</span></button>
+  <button id=bSnd class=on title="Ton an/aus (M)"><svg class=ic aria-hidden=true><use href=#i-snd /></svg><span>Ton an</span></button>
+</nav>
+<section class=pn id=pAdd aria-labelledby=addH>
+  <button data-close aria-label=Schließen><svg class=ic aria-hidden=true><use href=#i-x /></svg></button>
+  <h2 id=addH>Neues Tier</h2>
+  <p class=t id=addT>Fotografiere deine Zeichnung auf hellem Papier oder male direkt hier. Das Riff schneidet dein Tier aus und lässt es los.</p>
+  <div class=step>
+    <h3><b aria-hidden=true>1</b>Bild</h3>
+    <div class=seg role=group aria-label="Woher kommt das Bild?"><button id=tPhoto class=on>Foto</button><button id=tDraw>Hier malen</button></div>
+    <label class=file id=fileLbl><svg class=ic aria-hidden=true><use href=#i-cam /></svg><span id=fileTxt>Foto wählen oder aufnehmen</span><small>Auch iPhone-Fotos (HEIC)</small><input type=file id=file accept="image/*,.heic,.heif"></label>
+    <canvas id=pad width=480 height=360 hidden></canvas>
+    <div class=row id=padTools hidden><button data-c="#1b1b1b" style="--c:#1b1b1b" class=on aria-label=Schwarz></button><button data-c="#ff5a3a" style="--c:#ff5a3a" aria-label=Rot></button><button data-c="#2f8de4" style="--c:#2f8de4" aria-label=Blau></button><button data-c="#f5b400" style="--c:#f5b400" aria-label=Gelb></button><button data-c="#2fb35a" style="--c:#2fb35a" aria-label=Grün></button><button data-c="#ffffff">Radierer</button><button id=padClr>Leeren</button></div>
+    <div id=thrBox hidden>
+      <label for=thr>Hintergrund entfernen <output id=thrV for=thr>50</output></label>
+      <input type=range id=thr min=0 max=100 value=50>
+      <p class=note>Bleibt Papier stehen, schieb nach rechts. Fehlen Striche, schieb nach links.</p>
+    </div>
+  </div>
+  <div class=step>
+    <h3><b aria-hidden=true>2</b>Bewegung</h3>
+    <div class=prev><canvas id=prev width=10 height=10 hidden></canvas><canvas id=anim width=10 height=10 aria-label="Vorschau: so bewegt sich dein Tier"></canvas><p id=prevHint>Hier schwimmt gleich dein Tier.</p></div>
+    <p class=lab>Wie bewegt es sich?</p>
+    <div class=seg id=moves role=group aria-label="Wie bewegt es sich?"><button data-v=swim>Schwimmt</button><button data-v=float>Schwebt</button><button data-v=crawl>Krabbelt</button></div>
+    <p class=lab>Wohin schaut die Zeichnung?</p>
+    <div class=seg id=faces role=group aria-label="Wohin schaut die Zeichnung?"><button data-v=1>Nach rechts</button><button data-v=-1>Nach links</button></div>
+    <div id=rigBox hidden>
+      <p class=lab>Was bewegt sich? <span class=opt>Das Riff erkennt es selbst. Mal auf die Vorschau, um es zu ändern: Orange bewegt sich, Blau bleibt still.</span></p>
+      <div class=seg id=rigTools role=group aria-label=Pinsel><button data-r=1 class=on>Bewegt</button><button data-r=2>Still</button><button data-r=0>Radieren</button></div>
+      <button id=rigClr class=link>Wieder automatisch</button>
+    </div>
+  </div>
+  <div class=step>
+    <h3><b aria-hidden=true>3</b>Steckbrief</h3>
+    <label for=name>Name</label>
+    <input type=text id=name maxlength=24 placeholder="z. B. Günther" autocomplete=off>
+    <label for=von>Gemalt von <span class=opt>freiwillig, sehen alle im Riff</span></label>
+    <input type=text id=von maxlength=30 placeholder="Dein Name" autocomplete=off>
+    <p class=lab>Charakter <span class=opt>zeigt sich, wenn man ihm nahekommt</span></p>
+    <div class=chips id=traits role=group aria-label=Charakter><button data-v="">Überrasch mich</button><button data-v=curious>Neugierig</button><button data-v=shy>Scheu</button><button data-v=playful>Verspielt</button><button data-v=calm>Gemütlich</button></div>
+    <p class=lab>Wo soll es wohnen?</p>
+    <div class=chips id=homes role=group aria-label="Wo soll es wohnen?"></div>
+    <p class=lab>Geräusch <span class=opt>freiwillig, bis 3 Sekunden. Es ruft, wenn man ihm nahekommt.</span></p>
+    <div class=row id=sndRow><button id=sRec>Aufnehmen</button><label class=sfile id=sFileLbl>Datei wählen<input type=file id=sFile accept="audio/*"></label><button id=sPlay hidden><svg class=ic aria-hidden=true><use href=#i-play /></svg>Anhören</button><button id=sDel hidden aria-label="Geräusch löschen" title="Geräusch löschen"><svg class=ic aria-hidden=true><use href=#i-trash /></svg></button></div>
+    <p class=note id=sInfo></p>
+  </div>
+  <div class=acts><button id=bCancel hidden>Abbrechen</button><button class="pri big" id=bRelease>Ins Riff!</button></div>
+  <p class=note id=addNote></p>
+</section>
+<section class=pn id=pQr aria-labelledby=qrH>
+  <button data-close aria-label=Schließen><svg class=ic aria-hidden=true><use href=#i-x /></svg></button>
+  <h2 id=qrH>Vom Handy</h2>
+  <p class=t>Code scannen, Zeichnung fotografieren, Namen geben. Das Tier taucht hier im Riff auf.</p>
+  <div id=qr></div>
+  <p class=note id=qrNote></p>
+  <div class=row><button id=bCopy>Link kopieren</button></div>
+</section>
+<section class=pn id=pList aria-labelledby=listH>
+  <button data-close aria-label=Schließen><svg class=ic aria-hidden=true><use href=#i-x /></svg></button>
+  <h2 id=listH>Bewohner</h2>
+  <p class=t id=listNote></p>
+  <div id=list></div>
+  <details id=adm hidden>
+    <summary>Du hast dieses Riff angelegt?</summary>
+    <p class=note>Mit deinem Verwalter-Code kannst du jedes Tier bearbeiten und rauswerfen, nicht nur deine eigenen. Der Code gilt danach in diesem Browser.</p>
+    <div class=row><input type=password id=admCode placeholder=Verwalter-Code autocomplete=current-password><button id=admGo>Freischalten</button></div>
+  </details>
+</section>
+<section class=pn id=pPlaces aria-labelledby=placesH>
+  <button data-close aria-label=Schließen><svg class=ic aria-hidden=true><use href=#i-x /></svg></button>
+  <h2 id=placesH>Orte</h2>
+  <p class=t>Springen mit den Tasten 1 bis 6 oder hier. Die Tiere wohnen dort, wo sie beim Hochladen hinwollten.</p>
+  <div id=places></div>
+  <button id=bRide title="Fährt eine feste Strecke und schaut unterwegs kurz bei den Bewohnern vorbei"><svg class=ic aria-hidden=true><use href=#i-tour /></svg>Rundfahrt durchs Riff</button>
+</section>
+<div id=tour role=status hidden>
+  <img id=tImg alt=""><p><b id=tName></b><small id=tBy></small></p>
+  <button id=tNext>Weiter</button><button id=tStop aria-label="Tour beenden" title="Tour beenden"><svg class=ic aria-hidden=true><use href=#i-x /></svg></button>
+  <i id=tBar></i>
+</div>
+<div id=card role=dialog aria-labelledby=cName>
+  <div class=pic><img id=cImg alt=""></div>
+  <button id=cClose aria-label=Schließen><svg class=ic aria-hidden=true><use href=#i-x /></svg></button>
+  <b id=cName></b><p id=cBy hidden></p><p id=cInfo></p><p id=cTrait><b></b><span></span></p>
+  <div class=row><button id=cFollow class=pri><svg class=ic aria-hidden=true><use href=#i-eye /></svg>Folgen</button><button id=cPlay hidden><svg class=ic aria-hidden=true><use href=#i-play /></svg>Anhören</button></div>
+  <div class=row id=cOwn><button id=cEdit><svg class=ic aria-hidden=true><use href=#i-edit /></svg>Bearbeiten</button><button id=cDel><svg class=ic aria-hidden=true><use href=#i-trash /></svg>Rauswerfen</button></div>
+</div>
+<div id=toast role=status aria-live=polite></div>
+<dialog id=lic><pre>Kritzel-Riff nutzt die Unterwasserwelt „Abyssal Garden“ von Maksymilian Dendura
+https://github.com/Noniv/abyssal-garden
+
+MIT License
+
+Copyright (c) 2026 Maksymilian Dendura
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</pre><button id=licX>Schließen</button></dialog>
+<pre id=i></pre>
+<script>
+/*SCRIPT*/
+</script>
+</body>
+</html>
