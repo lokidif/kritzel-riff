@@ -39,8 +39,17 @@ function krKey(code) {
   else if (code === 'KeyN') krNames();
   else if (code === 'KeyG') kFeed();
   else if (code === 'KeyB') kOpen('pList');
-  else if (code === 'KeyF') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => 0); }
+  else if (code === 'KeyF') krFull();
 }
+// F: fullscreen, F again: only the reef (html.rein hides every button, name and panel), F a third time: back
+function krFull() {
+  const h = document.documentElement;
+  if (!document.fullscreenElement) h.requestFullscreen?.().catch(() => 0);
+  else if (!h.classList.contains('rein')) h.classList.add('rein');
+  else document.exitFullscreen();
+}
+// leaving fullscreen any way (Esc too) brings the buttons back
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.documentElement.classList.remove('rein'); });
 function krNames() { KR.names = !KR.names; $('bNames').classList.toggle('on', KR.names); }
 function krCamChanged() {
   $('bTour').classList.toggle('on', !!(KR.cam && (KR.cam.m === 'tour' || KR.cam.m === 'fly')));

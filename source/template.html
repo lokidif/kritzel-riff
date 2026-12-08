@@ -324,6 +324,8 @@ body:not(.g) #food { display: none; }
 }
 /* phone page (#handy): just the form, scrolling like a normal page */
 html.handy body { position: static; height: auto; min-height: 100%; overflow: auto; font-size: 16px; }
+/* F a second time in fullscreen: only the reef, no buttons, names or panels (F again or Esc brings them back) */
+html.rein #o, html.rein #i, html.rein #ttl, html.rein #tb, html.rein #lbl, html.rein .pn, html.rein #card, html.rein #tour, html.rein #toast { display: none !important; }
 html.handy #c, html.handy #m, html.handy #o, html.handy #i, html.handy #tb, html.handy #ttl, html.handy #lbl, html.handy #card, html.handy #fd { display: none !important; }
 html.handy #pAdd { display: block; position: static; width: calc(100% - 1.5em); max-width: 30em; margin: .75em auto 3em; }
 html.handy #pAdd [data-close] { display: none; }
@@ -368,7 +370,7 @@ html.handy #pAdd [data-close] { display: none; }
           <i><b>T</b></i>Tour
           <i><b>N</b></i>Namen
           <i><b>G</b></i>Füttern
-          <i><b>F</b></i>Vollbild
+          <i><b>F</b></i>Vollbild, 2× pur
           <i><b>Esc</b></i>Menü
           <i><b>M</b></i>Ton
         </p>
