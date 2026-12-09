@@ -12,7 +12,14 @@ function kOpen(id) {
   if (open) $('card').classList.remove('open');
   if (!$('pAdd').classList.contains('open')) kForm.stop(); // closing the form ends editing
 }
-$('bAdd').onclick = () => kOpen('pAdd'); $('bQr').onclick = () => kOpen('pQr'); $('bList').onclick = () => kOpen('pList'); $('bPlaces').onclick = () => kOpen('pPlaces');
+$('bAdd').onclick = () => (mob ? kPhoneForm() : kOpen('pAdd')); $('bQr').onclick = () => kOpen('pQr'); $('bList').onclick = () => kOpen('pList'); $('bPlaces').onclick = () => kOpen('pPlaces');
+// phones: the form in the turned, fullscreen reef is hard to scroll and type in (the keyboard flips the page), so
+// "Neues Tier" opens the phone page (#handy) in this tab instead; "Zum Riff" there or Back comes back
+function kPhoneForm() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => 0);
+  location.hash = 'handy'; location.reload();
+}
+addEventListener('hashchange', () => { if (location.hash === '#handy') location.reload(); });
 $('bTour').onclick = () => krTour(); $('bNames').onclick = () => krNames(); $('bFeed').onclick = () => kFeed();
 // a pinch of fish food in front of you; the first time, say what happens
 function kFeed() {

@@ -329,6 +329,10 @@ html.rein #o, html.rein #i, html.rein #ttl, html.rein #tb, html.rein #lbl, html.
 html.handy #c, html.handy #m, html.handy #o, html.handy #i, html.handy #tb, html.handy #ttl, html.handy #lbl, html.handy #card, html.handy #fd { display: none !important; }
 html.handy #pAdd { display: block; position: static; width: calc(100% - 1.5em); max-width: 30em; margin: .75em auto 3em; }
 html.handy #pAdd [data-close] { display: none; }
+/* the form is not a panel here: no own scroll area (it swallowed the page's scrolling on phones) and no costly blur */
+html.handy #pAdd { overflow: visible; overscroll-behavior: auto; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.handy body { -webkit-user-select: auto; user-select: auto; }
+#back { display: inline-block; margin: 0 0 .6em; }
 </style>
 </head>
 <body class=l>

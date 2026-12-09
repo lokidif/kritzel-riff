@@ -329,6 +329,10 @@ html.rein #o, html.rein #i, html.rein #ttl, html.rein #tb, html.rein #lbl, html.
 html.handy #c, html.handy #m, html.handy #o, html.handy #i, html.handy #tb, html.handy #ttl, html.handy #lbl, html.handy #card, html.handy #fd { display: none !important; }
 html.handy #pAdd { display: block; position: static; width: calc(100% - 1.5em); max-width: 30em; margin: .75em auto 3em; }
 html.handy #pAdd [data-close] { display: none; }
+/* the form is not a panel here: no own scroll area (it swallowed the page's scrolling on phones) and no costly blur */
+html.handy #pAdd { overflow: visible; overscroll-behavior: auto; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.handy body { -webkit-user-select: auto; user-select: auto; }
+#back { display: inline-block; margin: 0 0 .6em; }
 </style>
 </head>
 <body class=l>
@@ -1659,6 +1663,10 @@ if (location.hash === '#handy') {
   document.documentElement.classList.add('handy');
   document.body.className = '';
   kq('pAdd').querySelector('h2').textContent = 'Dein Tier fürs Kritzel-Riff';
+  // a way back into the reef (the same address without #handy); leaving the hash any way loads the reef again
+  const back = document.createElement('a'); back.id = 'back'; back.className = 'link'; back.href = location.pathname + location.search; back.textContent = '← Zum Riff';
+  kq('pAdd').prepend(back);
+  addEventListener('hashchange', () => location.reload());
   kAddInit(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
   kStoreStart((recs) => kAddNote(recs.length), null);
   return;
@@ -4571,7 +4579,14 @@ function kOpen(id) {
   if (open) $('card').classList.remove('open');
   if (!$('pAdd').classList.contains('open')) kForm.stop(); // closing the form ends editing
 }
-$('bAdd').onclick = () => kOpen('pAdd'); $('bQr').onclick = () => kOpen('pQr'); $('bList').onclick = () => kOpen('pList'); $('bPlaces').onclick = () => kOpen('pPlaces');
+$('bAdd').onclick = () => (mob ? kPhoneForm() : kOpen('pAdd')); $('bQr').onclick = () => kOpen('pQr'); $('bList').onclick = () => kOpen('pList'); $('bPlaces').onclick = () => kOpen('pPlaces');
+// phones: the form in the turned, fullscreen reef is hard to scroll and type in (the keyboard flips the page), so
+// "Neues Tier" opens the phone page (#handy) in this tab instead; "Zum Riff" there or Back comes back
+function kPhoneForm() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => 0);
+  location.hash = 'handy'; location.reload();
+}
+addEventListener('hashchange', () => { if (location.hash === '#handy') location.reload(); });
 $('bTour').onclick = () => krTour(); $('bNames').onclick = () => krNames(); $('bFeed').onclick = () => kFeed();
 // a pinch of fish food in front of you; the first time, say what happens
 function kFeed() {
