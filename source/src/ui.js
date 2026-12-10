@@ -163,7 +163,8 @@ function krClick(x, y) {
   KR.sel = a.id;
   $('cImg').src = a.rec.img; $('cName').textContent = a.rec.name;
   $('cBy').hidden = !a.rec.von; $('cBy').textContent = 'Gemalt von ' + a.rec.von;
-  $('cInfo').textContent = `${kWhere(a)}, ${kAge(a.born)} da.${a.rec.snd ? ' Ruft, wenn man nahekommt.' : ''}`;
+  const part = a.base === 'chain' && a.cn > 1 ? ` Glied ${a.ci + 1} von ${a.cn} einer Staatsqualle${a.ci ? `, angeführt von ${a.lead.rec.name}` : ''}.` : '';
+  $('cInfo').textContent = `${kWhere(a)}, ${kAge(a.born)} da.${part}${a.rec.snd ? ' Ruft, wenn man nahekommt.' : ''}`;
   const tr = KTRAIT[a.trait]; $('cTrait').firstChild.textContent = tr[0]; $('cTrait').lastChild.textContent = ' ' + tr[1];
   $('cFollow').onclick = () => { c.classList.remove('open'); krFollow(a.id); };
   $('cPlay').hidden = !a.rec.snd; $('cPlay').onclick = () => { sound(); kVoicePlay(AC, a, true); };

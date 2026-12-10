@@ -9,7 +9,7 @@ create table if not exists public.tiere (
   -- the cut-out drawing as a data URL (WebP or PNG)
   img text not null check (img ~ '^data:image/(png|webp);base64,' and octet_length(img) < 200000),
   face smallint not null default 1 check (face in (-1, 1)),
-  move text not null default 'swim' check (move in ('swim', 'float', 'crawl')),
+  move text not null default 'swim',
   home smallint not null default -1 check (home between -1 and 5),
   born bigint not null,
   -- a recorded call (mu-law audio as a data URL) and the painted rig, both optional
@@ -20,6 +20,8 @@ create table if not exists public.tiere (
   ed bigint not null default 0,
   -- its character (empty: the page picks one from the id)
   trait text check (trait is null or trait in ('curious', 'shy', 'playful', 'calm')),
+  -- a part of a siphonophore: the id of its first part (several people build one together)
+  kette text check (kette is null or char_length(kette) <= 64),
   -- who added it: the anonymous sign-in of that browser
   owner uuid not null default auth.uid() references auth.users (id) on delete cascade,
   created_at timestamptz not null default now()
@@ -29,6 +31,10 @@ create index if not exists tiere_born on public.tiere (born desc);
 alter table public.tiere add column if not exists von text check (von is null or char_length(von) <= 30);
 alter table public.tiere add column if not exists ed bigint not null default 0;
 alter table public.tiere add column if not exists trait text check (trait is null or trait in ('curious', 'shy', 'playful', 'calm'));
+alter table public.tiere add column if not exists kette text check (kette is null or char_length(kette) <= 64);
+-- the ways to move: swim, float, crawl, moray (eel), siphonophore (chain), pufferfish (puff), school
+alter table public.tiere drop constraint if exists tiere_move_check;
+alter table public.tiere add constraint tiere_move_check check (move in ('swim', 'float', 'crawl', 'eel', 'chain', 'puff', 'school'));
 
 alter table public.tiere enable row level security;
 

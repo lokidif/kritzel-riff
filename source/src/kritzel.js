@@ -6,8 +6,8 @@
 // it, and krPickAt() on a click or tap. Each animal's home and path follow from its id and the time from the clock,
 // so every screen that shows the reef shows the same animals in the same places.
 const KR = { all: [], byId: new Map(), want: new Map(), baking: new Map(), n: 0, nNear: 0, cap: 0, used: 0, free: [], names: true, cam: null, sel: null, fr: 0, idle: 0 };
-const KMAX = 256, KHG = 301, KHO = -150;
-const KF = new Float32Array(KMAX * 16), KP = [0, 0, 0], KP2 = [0, 0, 0], KP3 = [0, 0, 0];
+const KMAX = 256, KHG = 301, KHO = -150, KSCHOOL = 6, KINST = KMAX * (KSCHOOL + 1); // a school draws extra copies
+const KF = new Float32Array(KINST * 16), KP = [0, 0, 0], KP2 = [0, 0, 0], KP3 = [0, 0, 0];
 let KHM = null, KT = 0;
 
 // --------------------------------------------------------------- seabed height and distance to the rock
@@ -116,7 +116,7 @@ function krInit() {
   };
   grid(64); KR.g1n = I.length; KR.g2v = grid(20); KR.g2n = I.length - KR.g1n;
   KR.vb = buf(new Float32Array(V), BU.VERTEX); KR.ib = buf(new Uint32Array(I), BU.INDEX);
-  KR.sb = device.createBuffer({ size: KMAX * 64, usage: BU.STORAGE | BU.COPY_DST });
+  KR.sb = device.createBuffer({ size: KINST * 64, usage: BU.STORAGE | BU.COPY_DST });
   kTexAlloc(8);
 }
 function kTexAlloc(cap) {
@@ -160,7 +160,7 @@ function krSync(recs) {
       if (old) { kSwap(old, now, bk); return; }
       if (KR.all.length >= KMAX) return;
       const a = kMake(now, bk); a.ly = kLayer(); kUpload(a);
-      KR.all.push(a); KR.byId.set(a.id, a); krChanged();
+      KR.all.push(a); KR.byId.set(a.id, a); KR.cd = true; krChanged();
     }, (e) => { if (KR.baking.get(r.id) === look) KR.baking.delete(r.id); console.warn('Tier nicht lesbar:', r.name, e); });
   }
   krChanged();
@@ -178,11 +178,11 @@ function kSwap(a, r, bk) {
   if (b.lab) b.lab.textContent = r.name;
   if (bk !== a.bk) kUpload(b);
   KV.bufs.delete(a.id);
-  KR.all[KR.all.indexOf(a)] = b; KR.byId.set(b.id, b);
+  KR.all[KR.all.indexOf(a)] = b; KR.byId.set(b.id, b); KR.cd = true;
   krChanged();
 }
 function kDrop(a) {
-  KR.all.splice(KR.all.indexOf(a), 1); KR.byId.delete(a.id); KR.free.push(a.ly);
+  KR.all.splice(KR.all.indexOf(a), 1); KR.byId.delete(a.id); KR.free.push(a.ly); KR.cd = true;
   if (a.lab) a.lab.remove();
   KV.bufs.delete(a.id);
   if (KR.sel === a.id) KR.sel = null;
@@ -193,21 +193,54 @@ function kMake(r, bk) {
   const a = { rec: r, id: r.id, bk, asp: bk.asp, face: r.face, move: r.move, born: r.born, ph: R() * 60, ly: -1,
     P: [0, 0, 0], T: [1, 0, 0], U: [0, 1, 0], S: [0, 0, 1], dT: [1, 0, 0], dU: [0, 1, 0], dS: [0, 0, 1], th: null, flip: 0, vis: 0, yaw: 0, bank: 0, sz: 1, glow: 0, lab: null, lop: -1, occ: 0 };
   a.zone = r.home >= 0 ? r.home : kHash(r.id + '#') % KPLACES.length;
-  a.size = (r.move === 'crawl' ? 0.8 : r.move === 'float' ? 1.05 : 1.1) * (0.85 + R() * 0.35) / sqrt(max(a.asp, 1));
-  a.speed = r.move === 'crawl' ? 0.3 + R() * 0.15 : r.move === 'float' ? 0.12 : 0.7 + R() * 0.5;
-  a.amp = r.move === 'swim' ? 0.07 : 0.03; a.wsp = r.move === 'swim' ? 4.5 + a.speed * 2 : r.move === 'crawl' ? 7 : 1.6;
+  // base: how it gets around (a pufferfish and a school swim; a moray without a hole to live in swims too), mt: how
+  // its sheet bends (KMT)
+  const m = r.move, b = m === 'float' || m === 'crawl' || m === 'chain' || m === 'eel' ? m : 'swim';
+  a.base = b; a.mt = KMT[m] || 1; a.den = null; a.pf = 0; a.cp = 0;
+  a.size = (b === 'crawl' ? 0.8 : b === 'float' ? 1.05 : b === 'chain' ? 0.95 : 1.1) * (0.85 + R() * 0.35) / sqrt(max(a.asp, 1)) * (m === 'school' ? 0.6 : m === 'eel' ? 1.25 : 1);
+  a.speed = b === 'crawl' ? 0.3 + R() * 0.15 : b === 'float' ? 0.12 : b === 'chain' ? 0.25 + R() * 0.1 : 0.7 + R() * 0.5;
+  a.amp = m === 'eel' ? 0.05 : b === 'swim' ? 0.07 : 0.03; a.wsp = m === 'eel' ? 3 : b === 'swim' ? 4.5 + a.speed * 2 : b === 'crawl' ? 7 : 1.6;
   // how far along its loop it is (runs on at a.rate, slower or faster depending on its mood), and how it reacts to you
-  a.rate = r.move === 'float' ? 0.4 * a.speed : a.speed; a.s = KT * a.rate + (r.move === 'float' ? a.ph : a.ph * 7);
+  a.rate = b === 'float' ? 0.4 * a.speed : a.speed; a.s = KT * a.rate + (b === 'float' ? a.ph : a.ph * 7);
   a.trait = kTrait(r); a.B = [0, 0, 0]; a.off = [0, 0, 0]; a.ov = [0, 0, 0]; a.go = 1; a.ex = 0; a.ampK = 1; a.roll = 0; a.rph = 0; a.rollOn = false; a.emo = '';
   kRoute(a, R);
+  if (m === 'school') { // its companions: where each keeps (behind, above or below, beside; in body sizes), how big, how fast it weaves
+    a.cp = KSCHOOL; a.sw = new Float32Array(KSCHOOL * 5);
+    for (let i = 0; i < KSCHOOL; i++) a.sw.set([-0.3 - R() * 1.6, (R() * 2 - 1) * 1.1, (R() * 2 - 1) * 1.5, 0.7 + R() * 0.4, 0.5 + R() * 0.7], i * 5);
+  }
   return a;
+}
+// The parts of each siphonophore, in the order they joined: the first leads along its loop, every other one follows
+// in its wake (a.cs metres behind), so the colony drifts as one long chain. Worked out again whenever the list changes.
+function kChains() {
+  KR.cd = false;
+  const G = new Map();
+  for (const a of KR.all) { a.lead = null; a.ci = 0; if (a.base !== 'chain') continue; const k = a.rec.kette || a.id; if (!G.has(k)) G.set(k, []); G.get(k).push(a); }
+  for (const g of G.values()) {
+    g.sort((x, y) => x.born - y.born || (x.id < y.id ? -1 : 1));
+    let c = 0;
+    g.forEach((a, i) => { if (i) c += (g[i - 1].size * g[i - 1].asp + a.size * a.asp) * 0.45; a.lead = g[0]; a.ci = i; a.cs = c; a.cn = g.length; a.zone = g[0].zone; });
+  }
 }
 // its character: chosen in the form, or one picked from its id
 const KTRAITS = ['curious', 'shy', 'playful', 'calm'];
 const kTrait = (r) => KTRAITS.includes(r.trait) ? r.trait : KTRAITS[kHash(r.id + '~') % KTRAITS.length];
 // a home spot in the animal's place, then a closed loop through the water (or over the seabed) around it
 function kRoute(a, R) {
-  const Z = KR.zones[a.zone], c = Z.c, fl = hypot(Z.d[0], Z.d[2]) || 1, ux = Z.d[0] / fl, uz = Z.d[2] / fl, crawl = a.move === 'crawl';
+  const Z = KR.zones[a.zone], c = Z.c, fl = hypot(Z.d[0], Z.d[2]) || 1, ux = Z.d[0] / fl, uz = Z.d[2] / fl, crawl = a.base === 'crawl';
+  if (a.base === 'eel') { // a moray: a hole in the rock, found by looking sideways from open water until the rock begins
+    for (let k = 0; k < 160 && !a.den; k++) {
+      const sp = k < 80 ? 1 : 1.8, s = (R() * 2 - 1) * 9 * sp, f = (R() * 2 - 1) * 6 * sp;
+      const x = c[0] - uz * s + ux * f, z = c[2] + ux * s + uz * f, y = c[1] + (R() * 2 - 1) * 3, an = R() * TAU, dx = cos(an), dz = sin(an), dy = (R() - 0.5) * 0.3;
+      if (!kClear(x, y, z, 1.2)) continue;
+      for (let t = 0.4; t < 7; t += 0.25) {
+        const px = x + dx * t, py = y + dy * t, pz = z + dz * t;
+        if (py < kGround(px, pz) + 0.3) break;
+        if (kSd(px, py, pz) > 0.05) { if (t > 1.5) { a.den = [px, py, pz]; a.dn = [-dx, -dy, -dz]; } break; }
+      }
+    }
+    if (a.den) { a.hd = a.dn.slice(); a.ext = 0.3; } else a.base = 'swim';
+  }
   let h = null;
   for (let k = 0; k < 80 && !h; k++) {
     const sp = k < 40 ? 1 : 1.7, s = (R() * 2 - 1) * 8 * sp, f = (R() * 2 - 1) * 5 * sp;
@@ -217,7 +250,7 @@ function kRoute(a, R) {
   }
   if (!h) h = crawl ? [c[0], kGround(c[0], c[2]), c[2]] : c.slice();
   const pts = [];
-  if (a.move === 'swim') {
+  if (a.base !== 'crawl' && a.base !== 'float') { // swimmers, siphonophores (and a moray's spare loop)
     const n = 7, rx = 3 + R() * 3.5, rz = 2.2 + R() * 2.8, y0 = R() * TAU, dir = R() < 0.5 ? 1 : -1;
     for (let i = 0; i < n; i++) {
       const t = (i / n + (R() - 0.5) * 0.06) * TAU * dir, ca = cos(t) * rx, sa = sin(t) * rz;
@@ -242,13 +275,13 @@ function kRoute(a, R) {
     const s = i / N * m, k = floor(s), u = s - k, p0 = pts[(k - 1 + m) % m], p1 = pts[k % m], p2 = pts[(k + 1) % m], p3 = pts[(k + 2) % m];
     for (let o = 0; o < 3; o++) L[i * 3 + o] = 0.5 * (2 * p1[o] + (p2[o] - p0[o]) * u + (2 * p0[o] - 5 * p1[o] + 4 * p2[o] - p3[o]) * u * u + (3 * p1[o] - p0[o] - 3 * p2[o] + p3[o]) * u * u * u);
   }
-  if (a.move === 'swim') {
+  if (a.base !== 'crawl' && a.base !== 'float') {
     // where the loop still grazes the rock, lift it, then smooth the bumps out
     for (let i = 0; i < N; i++) for (let k = 0; k < 16 && kSd(L[i * 3], L[i * 3 + 1], L[i * 3 + 2]) > -0.7; k++) L[i * 3 + 1] += 0.3;
     for (let p = 0; p < 2; p++) for (let i = 0; i < N; i++) { const y = L[i * 3 + 1], y0 = L[((i + N - 1) % N) * 3 + 1], y1 = L[((i + 1) % N) * 3 + 1]; L[i * 3 + 1] = max(y, (y0 + y + y1) / 3); }
   }
   for (let i = 1; i <= N; i++) { const j = (i % N) * 3, k = (i - 1) * 3; C[i] = C[i - 1] + hypot(L[j] - L[k], crawl ? 0 : L[j + 1] - L[k + 1], L[j + 2] - L[k + 2]); }
-  a.home = h; a.L = L; a.C = C; a.len = max(C[N], 0.1);
+  a.home = a.den || h; a.L = L; a.C = C; a.len = max(C[N], 0.1);
 }
 function kAt(a, s, o) {
   const N = 128, C = a.C, L = a.L; s = ((s % a.len) + a.len) % a.len;
@@ -304,7 +337,7 @@ function kFoodStep(dt) {
 // the flake this animal goes for: the nearest one it can reach (swimmers through open water, crawlers once it is
 // on or near the seabed); looked for twice a second
 function kFoodPick(a) {
-  const P = a.P, crawl = a.move === 'crawl';
+  const P = a.P, crawl = a.base === 'crawl';
   let best = null, bd = crawl ? 16 : 22;
   for (const f of KFL) {
     if (f.eaten || (crawl && f.y > kGround(f.x, f.z) + 1.2)) continue;
@@ -323,57 +356,114 @@ function krUpdate(dt) {
   KT = (Date.now() % 1e9) / 1000;
   const now = Date.now(), tn = performance.now() / 1000;
   kFoodStep(dt);
+  if (KR.cd) kChains();
   for (const a of KR.all) {
-    // B: where its loop takes it now; kMood then decides how it feels about you (a push away from B, a speed)
-    const B = a.B; kAt(a, a.s, B);
-    if (a.move === 'float') B[1] += sin(KT * 0.5 + a.ph) * 0.35;
-    kMood(a, dt);
-    a.s += dt * a.rate * a.go;
-    const o = a.off;
-    if (a.move === 'float') {
-      a.P[0] = B[0] + o[0]; a.P[1] = B[1] + o[1]; a.P[2] = B[2] + o[2];
-      const yw = a.ph + sin(KT * 0.07 + a.ph) * 2.2;
-      kFrame(a, cos(yw), 0, sin(yw), 0, 1, 0);
-      a.sq = sin(KT * 1.4 + a.ph) * 0.05;
-    } else {
-      // heading: along the loop at its own pace, plus the push
-      kAt(a, a.s + 0.6, KP2); kAt(a, a.s - 0.6, KP3);
-      let tx = KP2[0] - KP3[0], ty = KP2[1] - KP3[1], tz = KP2[2] - KP3[2];
-      const tl = hypot(tx, ty, tz) || 1, v = max(a.rate * a.go, 0.15) / tl;
-      tx = tx * v + a.ov[0]; ty = ty * v + a.ov[1]; tz = tz * v + a.ov[2];
-      if (a.move === 'crawl') {
-        const x = B[0] + o[0], z = B[2] + o[2], g = kGround(x, z), nx = kGround(x - 0.5, z) - kGround(x + 0.5, z), nz = kGround(x, z - 0.5) - kGround(x, z + 0.5);
-        const hop = a.trait === 'curious' || a.trait === 'playful' ? abs(sin(KT * 5 + a.ph)) * 0.3 * a.ex * a.sz : 0;
-        a.P[0] = x; a.P[2] = z; a.P[1] = g + a.sz * (0.5 - a.bk.mg) - 0.06 + abs(sin(KT * 6 + a.ph)) * 0.04 * a.sz + hop;
-        kFrame(a, tx, 0, tz, nx * 0.5, 2, nz * 0.5);
-        a.sq = a.trait === 'shy' ? -0.18 * a.ex : 0; // ducks
-      } else {
-        const hl = hypot(tx, tz); if (abs(ty) > hl * 0.5) ty = Math.sign(ty) * hl * 0.5;
-        // bank into turns
-        const yw = atan2(tx, tz); let dy = yw - a.yaw; dy -= Math.round(dy / TAU) * TAU; a.yaw = yw;
-        const bk = clamp(-dy / max(dt, 1e-3) * 0.35, -0.45, 0.45); a.bank += (bk - a.bank) * (1 - exp(-dt * 3));
+    if (a.den) kEel(a, dt); // a moray in its hole
+    else if (a.base === 'chain') kChainStep(a, dt); // a part of a siphonophore
+    else {
+      // B: where its loop takes it now; kMood then decides how it feels about you (a push away from B, a speed)
+      const B = a.B; kAt(a, a.s, B);
+      if (a.base === 'float') B[1] += sin(KT * 0.5 + a.ph) * 0.35;
+      kMood(a, dt);
+      a.s += dt * a.rate * a.go;
+      const o = a.off;
+      if (a.base === 'float') {
         a.P[0] = B[0] + o[0]; a.P[1] = B[1] + o[1]; a.P[2] = B[2] + o[2];
-        kFrame(a, tx, ty, tz, 0, 1, 0);
-        const cb = cos(a.bank), sb = sin(a.bank);
-        kFrame(a, a.T[0], a.T[1], a.T[2], a.U[0] * cb + a.S[0] * sb, a.U[1] * cb + a.S[1] * sb, a.U[2] * cb + a.S[2] * sb);
-        a.sq = 0;
+        const yw = a.ph + sin(KT * 0.07 + a.ph) * 2.2;
+        kFrame(a, cos(yw), 0, sin(yw), 0, 1, 0);
+        a.sq = sin(KT * 1.4 + a.ph) * 0.05;
+      } else {
+        // heading: along the loop at its own pace, plus the push
+        kAt(a, a.s + 0.6, KP2); kAt(a, a.s - 0.6, KP3);
+        let tx = KP2[0] - KP3[0], ty = KP2[1] - KP3[1], tz = KP2[2] - KP3[2];
+        const tl = hypot(tx, ty, tz) || 1, v = max(a.rate * a.go, 0.15) / tl;
+        tx = tx * v + a.ov[0]; ty = ty * v + a.ov[1]; tz = tz * v + a.ov[2];
+        if (a.base === 'crawl') {
+          const x = B[0] + o[0], z = B[2] + o[2], g = kGround(x, z), nx = kGround(x - 0.5, z) - kGround(x + 0.5, z), nz = kGround(x, z - 0.5) - kGround(x, z + 0.5);
+          const hop = a.trait === 'curious' || a.trait === 'playful' ? abs(sin(KT * 5 + a.ph)) * 0.3 * a.ex * a.sz : 0;
+          a.P[0] = x; a.P[2] = z; a.P[1] = g + a.sz * (0.5 - a.bk.mg) - 0.06 + abs(sin(KT * 6 + a.ph)) * 0.04 * a.sz + hop;
+          kFrame(a, tx, 0, tz, nx * 0.5, 2, nz * 0.5);
+          a.sq = a.trait === 'shy' ? -0.18 * a.ex : 0; // ducks
+        } else {
+          const hl = hypot(tx, tz); if (abs(ty) > hl * 0.5) ty = Math.sign(ty) * hl * 0.5;
+          // bank into turns
+          const yw = atan2(tx, tz); let dy = yw - a.yaw; dy -= Math.round(dy / TAU) * TAU; a.yaw = yw;
+          const bk = clamp(-dy / max(dt, 1e-3) * 0.35, -0.45, 0.45); a.bank += (bk - a.bank) * (1 - exp(-dt * 3));
+          a.P[0] = B[0] + o[0]; a.P[1] = B[1] + o[1]; a.P[2] = B[2] + o[2];
+          kFrame(a, tx, ty, tz, 0, 1, 0);
+          const cb = cos(a.bank), sb = sin(a.bank);
+          kFrame(a, a.T[0], a.T[1], a.T[2], a.U[0] * cb + a.S[0] * sb, a.U[1] * cb + a.S[1] * sb, a.U[2] * cb + a.S[2] * sb);
+          a.sq = 0;
+        }
       }
     }
     // a new arrival grows in and glows for a while; the one whose card is open pulses softly
     const age = (now - a.born) / 1000;
-    a.sz = a.size * (age < 0 || age > 2 ? 1 : 0.05 + 0.95 * sstep(0, 2, age));
+    a.sz = a.sz0 = a.size * (age < 0 || age > 2 ? 1 : 0.05 + 0.95 * sstep(0, 2, age)); // sz0: before a pufferfish puffs up (the camera keeps its distance by it)
+    if (a.rec.move === 'puff') { // a pufferfish blows itself up to twice its size when you come close, and slowly lets go
+      const want = !menu && hypot(F[CX] - a.P[0], F[CY] - a.P[1], F[CZ] - a.P[2]) < 3.5 + a.size * 2 ? 1 : 0;
+      a.pf += (want - a.pf) * (1 - exp(-dt * (want > a.pf ? 6 : 0.4)));
+      a.sz *= 1 + 0.85 * a.pf; a.sq += 0.14 * a.pf; if (a.pf > 0.5 && !(a.yum > KT)) a.emo = '!';
+    }
     a.glow = clamp(1 - age / 25, 0, 1) * 0.8 + (KR.sel === a.id ? 0.35 + 0.15 * sin(KT * 4) : 0) + (a.yum > KT ? 0.25 * sstep(0, 0.3, a.yum - KT) : 0);
     // calling out its recorded sound: it wobbles and lights up a little
     if (a.tk1 > tn) { const e = min(1, (tn - a.tk0) * 8, (a.tk1 - tn) * 5); a.sq += sin((tn - a.tk0) * 21) * 0.11 * e; a.glow += 0.2 * e; }
     kFace(a, dt);
   }
 }
+// A moray: its head out of its hole, the rest of it in the rock. Now and then it comes out a little further and
+// draws back again; when you come close, curious and playful ones stretch out to look, the others pull back in.
+// Food drifting past within reach: it shoots out and snaps it up. a.ext is how much of it is out (0..1).
+function kEel(a, dt) {
+  const D = a.den, n = a.dn, len = a.size * a.asp, d = hypot(F[CX] - D[0], F[CY] - D[1], F[CZ] - D[2]);
+  let want = 0.32 + 0.3 * (0.5 + 0.5 * sin(KT * 0.21 + a.ph)), emo = '', hx = n[0], hy = n[1], hz = n[2];
+  if ((a.fT = (a.fT || 0) - dt) <= 0) {
+    a.fT = 0.5; a.food = null;
+    if (KFL.length && !menu) {
+      let bd = len * 0.95 + 0.4;
+      for (const f of KFL) {
+        if (f.eaten) continue;
+        const fx = f.x - D[0], fy = f.y - D[1], fz = f.z - D[2], fd = hypot(fx, fy, fz);
+        if (fd < bd && fx * n[0] + fy * n[1] + fz * n[2] > 0.3 * fd && kOpenLine(D[0] + n[0] * 0.5, D[1] + n[1] * 0.5, D[2] + n[2] * 0.5, f.x, f.y, f.z)) { bd = fd; a.food = f; }
+      }
+    }
+  }
+  const f = a.food && !a.food.eaten ? a.food : null;
+  if (f) { const fx = f.x - D[0], fy = f.y - D[1], fz = f.z - D[2], fl = hypot(fx, fy, fz) || 1; hx = fx / fl; hy = fy / fl; hz = fz / fl; want = min(fl / len + 0.05, 0.97); }
+  else if (!menu && d < 5.5) {
+    const k = sstep(5.5, 2.5, d);
+    if (a.trait === 'curious' || a.trait === 'playful') { want = mix(want, 0.82, k); emo = k > 0.5 ? '?' : ''; }
+    else { want = mix(want, 0.1, k); emo = k > 0.4 ? '!' : ''; }
+  }
+  if (a.yum > KT) emo = 'mmh';
+  a.ext += (want - a.ext) * (1 - exp(-dt * (f ? 3 : want > a.ext ? 0.9 : 4)));
+  // the head sways a little around the way out of its hole
+  const sw = sin(KT * 0.37 + a.ph) * 0.22 * (f ? 0.2 : 1), cs = cos(sw), sn = sin(sw), H = a.hd, e = 1 - exp(-dt * (f ? 5 : 1.5));
+  H[0] += (hx * cs - hz * sn - H[0]) * e; H[1] += (clamp(hy, -0.5, 0.5) - H[1]) * e; H[2] += (hx * sn + hz * cs - H[2]) * e;
+  const hl = hypot(H[0], H[1], H[2]) || 1, o = (a.ext - 0.5) * a.sz * a.asp; // the sheet's middle: its front part out of the hole
+  a.P[0] = D[0] + H[0] / hl * o; a.P[1] = D[1] + H[1] / hl * o; a.P[2] = D[2] + H[2] / hl * o;
+  if (f) { const r = a.ext * len / hl; if (hypot(f.x - D[0] - H[0] * r, f.y - D[1] - H[1] * r, f.z - D[2] - H[2] * r) < 0.45 + 0.25 * a.sz) { f.eaten = true; a.food = null; a.yum = KT + 1.6; a.fT = 0.3; } }
+  kFrame(a, H[0], H[1], H[2], 0, 1, 0);
+  a.sq = 0; a.emo = emo; a.ampK = f ? 1.6 : 1;
+}
+// A part of a siphonophore: the first part goes round its loop, the others take the same way a little behind it, and
+// the bells pulse one after the other down the chain
+function kChainStep(a, dt) {
+  const Ld = a.lead && KR.byId.get(a.lead.id) === a.lead ? a.lead : a, B = a.B;
+  if (Ld === a) a.s += dt * a.rate;
+  const s = Ld.s - (Ld === a ? 0 : a.cs);
+  kAt(Ld, s, B); kAt(Ld, s + 0.6, KP2); kAt(Ld, s - 0.6, KP3);
+  let tx = KP2[0] - KP3[0], ty = KP2[1] - KP3[1], tz = KP2[2] - KP3[2]; const hl = hypot(tx, tz); if (abs(ty) > hl * 0.5) ty = Math.sign(ty) * hl * 0.5;
+  a.P[0] = B[0]; a.P[1] = B[1] + sin(KT * 0.31 + Ld.ph - s * 0.35) * 0.4; a.P[2] = B[2];
+  kFrame(a, tx, ty, tz, 0, 1, 0);
+  a.sq = sin(KT * 1.4 + Ld.ph - (Ld === a ? 0 : a.ci) * 0.8) * 0.06; a.emo = '';
+}
 // How an animal reacts when you swim near, by its character. Curious ones come over and stay a little in front of
 // you, nearly still; shy ones dart away and down and come back slowly; playful ones swing to and fro in front of
 // you and loop; calm ones doze off. The wanted spot is kept out of the rock, the push eases in and out (a.off, its
 // speed a.ov), and a.emo is the sign over the name (krLabels).
 function kMood(a, dt) {
-  const B = a.B, crawl = a.move === 'crawl', d = hypot(F[CX] - B[0], F[CY] - B[1], F[CZ] - B[2]);
+  const B = a.B, crawl = a.base === 'crawl', d = hypot(F[CX] - B[0], F[CY] - B[1], F[CZ] - B[2]);
   let vx = F[CX] - B[0], vy = crawl ? 0 : F[CY] - B[1], vz = F[CZ] - B[2];
   const h = hypot(vx, vy, vz) || 1, cam = KR.cam ? 0.6 : 1; // a little less while the camera follows it
   vx /= h; vy /= h; vz /= h;
@@ -408,7 +498,7 @@ function kMood(a, dt) {
   }
   // ease toward the wanted push, no faster than it can swim (a shy one in a hurry, twice that)
   const o = a.off, ov = a.ov, e = 1 - exp(-dt * (hypot(tx, ty, tz) > hypot(o[0], o[1], o[2]) ? rate : 0.7));
-  const vmax = (a.move === 'swim' ? 2 + a.speed * 1.5 : a.move === 'float' ? 0.9 : 1.2) * (a.trait === 'shy' && !f ? 2 : a.trait === 'calm' ? 0.7 : 1);
+  const vmax = (a.base === 'swim' ? 2 + a.speed * 1.5 : a.base === 'float' ? 0.9 : 1.2) * (a.trait === 'shy' && !f ? 2 : a.trait === 'calm' ? 0.7 : 1);
   let mx = (tx - o[0]) * e, my = (ty - o[1]) * e, mz = (tz - o[2]) * e; const ml = hypot(mx, my, mz), lim = vmax * dt;
   if (ml > lim) { mx *= lim / ml; my *= lim / ml; mz *= lim / ml; }
   o[0] += mx; o[1] += my; o[2] += mz; ov[0] = mx / max(dt, 1e-3); ov[1] = my / max(dt, 1e-3); ov[2] = mz / max(dt, 1e-3);
@@ -425,7 +515,7 @@ function kMood(a, dt) {
 function kFace(a, dt) {
   let sx = F[CX] - a.P[0], sz = F[CZ] - a.P[2]; const hd = hypot(sx, sz) || 1; sx /= hd; sz /= hd;
   const t0x = sz, t0z = -sx; // up x (toward the camera): the sheet's right
-  if (a.move !== 'float') {
+  if (a.base !== 'float') {
     const d = a.T[0] * t0x + a.T[2] * t0z, h = hypot(a.T[0], a.T[2]) * 0.3;
     if (d > h) a.flip = 0; else if (d < -h) a.flip = 1;
   }
@@ -433,7 +523,7 @@ function kFace(a, dt) {
   if (a.th === null) a.th = want; else a.th += clamp(want - a.th, -dt * 3, dt * 3);
   const c = cos(a.th), s = sin(a.th);
   const tx = c * t0x + s * sx, tz = c * t0z + s * sz, nx = -s * t0x + c * sx, nz = -s * t0z + c * sz;
-  const p = (a.move === 'swim' ? Math.asin(clamp(a.T[1], -0.6, 0.6)) * 0.8 : 0) + a.roll * (a.flip ? -1 : 1), cp = cos(p), sp = sin(p);
+  const p = (a.base === 'swim' || a.base === 'chain' ? Math.asin(clamp(a.T[1], -0.6, 0.6)) * 0.8 : 0) + a.roll * (a.flip ? -1 : 1), cp = cos(p), sp = sin(p);
   const b = clamp(atan2(F[CY] - a.P[1], hd) * 0.45, -0.6, 0.6), cb = cos(b), sb = sin(b);
   // in-plane tilt p, then lean back b around the sheet's x
   const Tx = cp * tx, Ty = sp, Tz = cp * tz, Ux = -sp * tx, Uy = cp, Uz = -sp * tz;
@@ -456,7 +546,16 @@ function krDraw(r) {
       KF[o] = a.P[0]; KF[o + 1] = a.P[1]; KF[o + 2] = a.P[2]; KF[o + 3] = a.sz;
       kQuat(a.dT, a.dU, a.dS, o + 4);
       KF[o + 8] = a.ly; KF[o + 9] = a.asp; KF[o + 10] = a.ph; KF[o + 11] = a.amp * a.ampK;
-      KF[o + 12] = a.face * (a.move === 'swim' ? 1 : a.move === 'float' ? 2 : 3); KF[o + 13] = a.wsp; KF[o + 14] = a.glow; KF[o + 15] = a.sq;
+      KF[o + 12] = a.face * a.mt; KF[o + 13] = a.wsp; KF[o + 14] = a.glow; KF[o + 15] = a.sq;
+      // a school: the companions weave around the one in front, turned the same way, each beating its tail in its own time
+      for (let i = 0; i < a.cp; i++) {
+        const w = a.sw, q = i * 5, p = n++ * 16, t = KT * w[q + 4] + i * 1.9, k = a.sz;
+        const ax = (w[q] + sin(t) * 0.2) * k * a.asp, ay = (w[q + 1] + cos(t * 1.3) * 0.25) * k, az = (w[q + 2] + sin(t * 0.7) * 0.35) * k;
+        for (let j = 0; j < 3; j++) KF[p + j] = a.P[j] + a.T[j] * ax + a.U[j] * ay + a.S[j] * az;
+        KF[p + 3] = k * w[q + 3];
+        for (let j = 4; j < 16; j++) KF[p + j] = KF[o + j];
+        KF[p + 10] = a.ph + i * 2.3;
+      }
     }
     if (pass === 0) KR.nNear = n;
   }
@@ -501,8 +600,9 @@ function krTour(on) {
 }
 function kTourPick(c) {
   const at = KR.byId.get(c.id), from = at ? at.P : [F[CX], F[CY], F[CZ]];
-  let left = KR.all.filter((a) => !c.seen.has(a.id));
-  if (!left.length) { c.seen = new Set(c.id ? [c.id] : []); left = KR.all.filter((a) => !c.seen.has(a.id)); if (!left.length) left = KR.all; }
+  const all = KR.all.filter((a) => !(a.ci > 0)); // a siphonophore once, at its first part
+  let left = all.filter((a) => !c.seen.has(a.id));
+  if (!left.length) { c.seen = new Set(c.id ? [c.id] : []); left = all.filter((a) => !c.seen.has(a.id)); if (!left.length) left = all; }
   let best = left[0], bd = Infinity;
   for (const a of left) { const d = hypot(a.P[0] - from[0], a.P[1] - from[1], a.P[2] - from[2]); if (d < bd) { bd = d; best = a; } }
   return best;
@@ -512,7 +612,7 @@ function kTourSet(c, a) { c.seen.add(a.id); c.id = a.id; c.t0 = KT; c.cut = 0; c
 function krTourNext() {
   const c = KR.cam; if (!c || c.m !== 'tour' || c.cut) return;
   if (!KR.all.length) { krTour(false); return; }
-  const a = kTourPick(c), D = 2.2 + a.sz * 2.4, k = { dx: 0, dy: 0, dz: 0 };
+  const a = kTourPick(c), D = 2.2 + (a.sz0 || a.sz) * 2.4, k = { dx: 0, dy: 0, dz: 0 };
   kAim(k, a, c.px, c.pz);
   const sp = kCamSpot(a, k, D);
   if (c.px !== undefined && hypot(sp[0] - c.px, sp[1] - c.py, sp[2] - c.pz) < 45 && kOpenLine(c.px, c.py, c.pz, sp[0], sp[1], sp[2])) { kTourSet(c, a); c.glide = 1; }
@@ -521,7 +621,7 @@ function krTourNext() {
 // the camera's side of the animal: its broad side nearer to (x, z), a little behind it
 function kAim(c, a, x, z) {
   const sd = (x - a.P[0]) * a.S[0] + (z - a.P[2]) * a.S[2] >= 0 ? 1 : -1;
-  c.dx = a.S[0] * sd - a.T[0] * 0.35; c.dy = a.move === 'crawl' ? 0.75 : 0.3; c.dz = a.S[2] * sd - a.T[2] * 0.35;
+  c.dx = a.S[0] * sd - a.T[0] * 0.35; c.dy = a.base === 'crawl' ? 0.75 : 0.3; c.dz = a.S[2] * sd - a.T[2] * 0.35;
 }
 // open water all the way between two points
 function kOpenLine(x0, y0, z0, x1, y1, z1) {
@@ -549,7 +649,7 @@ function kRideLook(c, dt) {
   if (!a && KT > c.nx) { // someone close ahead (once it has stopped, also beside), in plain view, not looked at this round?
     c.nx = KT + 0.4; let bd = 20; const ahead = c.v < 0.5 ? -0.5 : 0.3;
     for (const b of KR.all) {
-      if (c.seen.has(b.id)) continue;
+      if (c.seen.has(b.id) || b.ci > 0) continue;
       const dx = b.P[0] - px, dy = b.P[1] - py, dz = b.P[2] - pz, d = hypot(dx, dy, dz);
       if (d < bd && d > 1.2 && (dx * fx + dy * fy + dz * fz) / d > ahead && kSeen(px, py, pz, [b.P[0], b.P[1] + b.sz * 0.3, b.P[2]], b.sz)) { bd = d; a = b; }
     }
@@ -610,7 +710,7 @@ function krCamera(dt) {
     if (c.m === 'tour' && KR.all.length) { if (!c.cut) { c.cut = 1; krFade(() => { kTourSet(c, kTourPick(c)); c.snap = 1; }); } return true; }
     KR.cam = null; krCamChanged(); return false;
   }
-  const D = 2.2 + a.sz * 2.4, cy = a.move === 'crawl' ? 0.75 : 0.3; // crawlers are seen from a little above
+  const D = 2.2 + (a.sz0 || a.sz) * 2.4, cy = a.base === 'crawl' ? 0.75 : 0.3; // crawlers are seen from a little above
   if (c.snap || c.aim) { // start beside the animal's broad side, the side nearer the old view
     kAim(c, a, F[CX], F[CZ]); c.aim = 0;
   } else { // drift toward the nearer broad side, keep the distance
@@ -650,7 +750,7 @@ function krLabels() {
     // the one the round trip looks at shows its name even with names off
     const foc = KR.cam && KR.cam.m === 'fly' && KR.cam.tgt === a.id;
     const nn = !KR.names && !foc; if (nn !== a.lnn) { a.lnn = nn; a.lab.classList.toggle('nn', nn); }
-    if (!menu && (KR.names || em || foc) && a.vis) {
+    if (!menu && (KR.names || em || foc) && a.vis && !(a.ci > 0 && KR.sel !== a.id)) {
       const x = a.P[0] - F[CX], y = a.P[1] + a.sz * 0.62 - F[CY], z = a.P[2] - F[CZ], zf = x * F[FX] + y * F[FY] + z * F[FZ], d = hypot(x, y, z);
       if (zf > 0.5 && d < 40) {
         if ((KR.fr + i) % 8 === 0) a.occ = kOcc(a, d);

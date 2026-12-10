@@ -17,20 +17,28 @@ const KCONF = {
 };
 // the six viewpoints of the original scene (keys 1-6), in the same order as POSES in main.js
 const KPLACES = ['Walflosse', 'Wrack', 'Lichtsäule', 'Schwammschlucht', 'Kelpwald', 'Lila Grotte'];
-const KMOVES = { swim: 'Schwimmer', float: 'Schweber', crawl: 'Krabbler' };
+// the ways an animal can move (swim, float, crawl, then the moray, the siphonophore, the pufferfish and the school)
+const KMOVE_IDS = ['swim', 'float', 'crawl', 'eel', 'chain', 'puff', 'school'];
+const KMOVES = { swim: 'Schwimmer', float: 'Schweber', crawl: 'Krabbler', eel: 'Muräne', chain: 'Staatsqualle', puff: 'Kugelfisch', school: 'Schwarm' };
+// a siphonophore is built by several people: every part is an animal of its own, joined by `kette` (the id of the
+// first part); at most this many parts
+const KCHAIN_MAX = 12;
 // for sentences about an animal: "Schwimmt im Wrack"
-const KDOES = { swim: 'Schwimmt', float: 'Schwebt', crawl: 'Krabbelt' };
+// how the sheet bends (kshaders.js): 1 swims, 2 floats, 3 crawls, 4 slithers
+const KMT = { swim: 1, float: 2, crawl: 3, eel: 4, chain: 2, puff: 1, school: 1 };
+const KDOES = { swim: 'Schwimmt', float: 'Schwebt', crawl: 'Krabbelt', eel: 'Lauert', chain: 'Treibt', puff: 'Schwimmt', school: 'Schwärmt' };
 const KPLACES_IN = ['an der Walflosse', 'im Wrack', 'in der Lichtsäule', 'in der Schwammschlucht', 'im Kelpwald', 'in der Lila Grotte'];
 const kClean = (v) => ({
   id: String(v.id), name: String(v.name || '').trim().slice(0, 24) || 'Namenlos',
   img: /^data:image\/(png|webp);base64,/.test(String(v.img || '')) ? v.img : '',
-  face: v.face === -1 ? -1 : 1, move: ['swim', 'float', 'crawl'].includes(v.move) ? v.move : 'swim',
+  face: v.face === -1 ? -1 : 1, move: KMOVE_IDS.includes(v.move) ? v.move : 'swim',
   home: Number.isInteger(v.home) && v.home >= 0 && v.home < 6 ? v.home : -1, born: +v.born || 0,
   snd: typeof v.snd === 'string' && v.snd.length < 70000 && KV_RE.test(v.snd) ? v.snd : '', // a recorded call, see kton.js
   by: typeof v.by === 'string' ? v.by.slice(0, 200) : '', // who added it (an opaque viewer id), for the remove button
   rig: typeof v.rig === 'string' && KRIG_RE.test(v.rig) ? v.rig : '', // painted: what moves, what stays (kbild.js)
   von: typeof v.von === 'string' ? v.von.trim().slice(0, 30) : '', ed: +v.ed || 0,
   trait: ['curious', 'shy', 'playful', 'calm'].includes(v.trait) ? v.trait : '',
+  kette: v.move === 'chain' && typeof v.kette === 'string' && /^[\w-]{1,64}$/.test(v.kette) ? v.kette : '', // the siphonophore it belongs to
 });
 const KST = { kind: 'local', db: null, idb: null, recs: [], on: null, onNew: null, bc: null,
   state: 'loading', canWrite: null, canEdit: false, me: '' }; // state: loading, ok, slow (no answer after 10 s), error
@@ -97,12 +105,12 @@ async function kStoreStart(onList, onNew) {
   } catch (e) { console.warn('Lokaler Speicher nicht verfügbar:', e); KST.kind = 'none'; KST.on && KST.on([]); }
 }
 async function kStoreAdd(rec) {
-  rec = { name: rec.name, img: rec.img, face: rec.face, move: rec.move, home: rec.home, born: Date.now(), ...(rec.snd ? { snd: rec.snd } : {}), ...(rec.rig ? { rig: rec.rig } : {}), ...(rec.von ? { von: rec.von } : {}), ...(rec.trait ? { trait: rec.trait } : {}) };
+  rec = { name: rec.name, img: rec.img, face: rec.face, move: rec.move, home: rec.home, born: Date.now(), ...(rec.snd ? { snd: rec.snd } : {}), ...(rec.rig ? { rig: rec.rig } : {}), ...(rec.von ? { von: rec.von } : {}), ...(rec.trait ? { trait: rec.trait } : {}), ...(rec.kette ? { kette: rec.kette } : {}) };
   KST.mine = Date.now(); // the reef follows an animal added on this screen
   if (KST.kind === 'claude') { if (KST.me) rec.by = KST.me; await KST.db.collection('tiere').add(rec); return; }
   if (KST.kind === 'supa') {
     if (!KST.me) await kSupaSignIn();
-    const row = { name: rec.name, img: rec.img, face: rec.face, move: rec.move, home: rec.home, born: rec.born, snd: rec.snd || null, rig: rec.rig || null, von: rec.von || null, trait: rec.trait || null };
+    const row = { name: rec.name, img: rec.img, face: rec.face, move: rec.move, home: rec.home, born: rec.born, snd: rec.snd || null, rig: rec.rig || null, von: rec.von || null, trait: rec.trait || null, ...(rec.kette ? { kette: rec.kette } : {}) };
     let { error } = await KST.sb.from('tiere').insert(row);
     // turned away by the rules: this reef has a Mitmach-Passwort (supabase.sql), asked once per browser
     if (error && error.code === '42501') {
@@ -154,7 +162,8 @@ const kShareUrl = () => (KST.kind === 'claude' ? KCONF.artifactUrl : location.hr
 // rules can tell who added an animal: you may change or take back your own; the reef's owner, unlocked with the code
 // in supabase.sql, may change or remove any. The list syncs at start, on every change Supabase reports (Realtime), and once a minute in case
 // Realtime is off: first only ids and when each was last changed, then just the animals that are new or changed.
-const KSB_COLS = 'id,name,img,face,move,home,born,snd,rig,owner,von,ed,trait';
+// kette is left out again when the reef's table is from before the siphonophores (supabase.sql not run again yet)
+let KSB_COLS = 'id,name,img,face,move,home,born,snd,rig,owner,von,ed,trait,kette';
 const kScript = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('Laden fehlgeschlagen: ' + src)); document.head.appendChild(s); });
 async function kSupaStart() {
   if (!window.supabase) await kScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js');
@@ -195,6 +204,7 @@ async function kSupaSync(first) {
   const miss = [...want].filter(([id, ed]) => !have.has(id) || have.get(id).ed !== ed).map(([id]) => id), got = [];
   for (let i = 0; i < miss.length; i += 20) {
     const { data: rows, error: e2 } = await KST.sb.from('tiere').select(KSB_COLS).in('id', miss.slice(i, i + 20));
+    if (e2 && e2.code === '42703' && KSB_COLS.includes(',kette')) { KSB_COLS = KSB_COLS.replace(',kette', ''); i -= 20; continue; }
     if (e2) throw e2;
     got.push(...rows.map((v) => kClean({ ...v, by: v.owner || '' })).filter((r) => r.img));
   }

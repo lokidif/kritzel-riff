@@ -414,6 +414,7 @@ html.handy body { -webkit-user-select: auto; user-select: auto; }
     <label class=file id=fileLbl><svg class=ic aria-hidden=true><use href=#i-cam /></svg><span id=fileTxt>Foto wählen oder aufnehmen</span><small>Auch iPhone-Fotos (HEIC)</small><input type=file id=file accept="image/*,.heic,.heif"></label>
     <canvas id=pad width=480 height=360 hidden></canvas>
     <div class=row id=padTools hidden><button data-c="#1b1b1b" style="--c:#1b1b1b" class=on aria-label=Schwarz></button><button data-c="#ff5a3a" style="--c:#ff5a3a" aria-label=Rot></button><button data-c="#2f8de4" style="--c:#2f8de4" aria-label=Blau></button><button data-c="#f5b400" style="--c:#f5b400" aria-label=Gelb></button><button data-c="#2fb35a" style="--c:#2fb35a" aria-label=Grün></button><button data-c="#ffffff">Radierer</button><button id=padClr>Leeren</button></div>
+    <button id=bRot class=link hidden>↻ Bild um 90° drehen</button>
     <div id=thrBox hidden>
       <label for=thr>Hintergrund entfernen <output id=thrV for=thr>50</output></label>
       <input type=range id=thr min=0 max=100 value=50>
@@ -424,7 +425,12 @@ html.handy body { -webkit-user-select: auto; user-select: auto; }
     <h3><b aria-hidden=true>2</b>Bewegung</h3>
     <div class=prev><canvas id=prev width=10 height=10 hidden></canvas><canvas id=anim width=10 height=10 aria-label="Vorschau: so bewegt sich dein Tier"></canvas><p id=prevHint>Hier schwimmt gleich dein Tier.</p></div>
     <p class=lab>Wie bewegt es sich?</p>
-    <div class=seg id=moves role=group aria-label="Wie bewegt es sich?"><button data-v=swim>Schwimmt</button><button data-v=float>Schwebt</button><button data-v=crawl>Krabbelt</button></div>
+    <div class=chips id=moves role=group aria-label="Wie bewegt es sich?"><button data-v=swim>Schwimmt</button><button data-v=float>Schwebt</button><button data-v=crawl>Krabbelt</button><button data-v=eel>Muräne</button><button data-v=chain>Staatsqualle</button><button data-v=puff>Kugelfisch</button><button data-v=school>Schwarm</button></div>
+    <p class=note id=moveNote></p>
+    <div id=chainBox hidden>
+      <p class=lab>Welche Staatsqualle? <span class=opt>Eine Staatsqualle bauen mehrere zusammen: Jeder malt ein Glied.</span></p>
+      <div class=chips id=chains role=group aria-label="Welche Staatsqualle?"></div>
+    </div>
     <p class=lab>Wohin schaut die Zeichnung?</p>
     <div class=seg id=faces role=group aria-label="Wohin schaut die Zeichnung?"><button data-v=1>Nach rechts</button><button data-v=-1>Nach links</button></div>
     <div id=rigBox hidden>

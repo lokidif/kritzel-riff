@@ -17,7 +17,8 @@ struct KI { p: vec4f, q: vec4f, a: vec4f, b: vec4f };
 struct KO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n: vec3f, @location(2) uv: vec2f,
   @location(3) @interpolate(flat) ly: i32, @location(4) @interpolate(flat) hl: f32, @location(5) lt: f32 };
 // p: centre + height in metres; q: rotation (sheet x toward the head, y up, z out of the drawing); a: layer,
-// width/height, phase, wiggle; b: facing as the sign and the way it moves as the size (1 swims, 2 floats, 3 crawls),
+// width/height, phase, wiggle; b: facing as the sign and the way it moves as the size (1 swims, 2 floats, 3 crawls,
+// 4 slithers like a moray),
 // wiggle speed, glow, squash
 @vertex fn vs(@location(0) gv: vec3f, @builtin(instance_index) ii: u32) -> KO {
   var o: KO;
@@ -40,6 +41,10 @@ struct KO { @builtin(position) cp: vec4f, @location(0) wp: vec3f, @location(1) n
   } else if (mt == 2) { // floats: the bell breathes (squash), the tentacles sway behind it
     x += m * tr * amp * 4.;
     y += m * cos(t * spd * .7 + ph - m * 5.) * amp * .6;
+  } else if (mt == 4) { // slithers (moray): a wave runs down the whole body, growing toward the tail
+    let w = .25 + .75 * tl;
+    y += sin(t * spd + ph - tl * 9.) * amp * 6. * w;
+    y += m * tr * amp * .6;
   } else { // crawls: rocks from foot to foot, the legs shuffle
     let r = sin(t * spd * .5 + ph) * .06; let x0 = x; let y0 = y + .45;
     x = x0 * cos(r) - y0 * sin(r); y = x0 * sin(r) + y0 * cos(r) - .45;
