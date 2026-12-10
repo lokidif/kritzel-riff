@@ -2,7 +2,8 @@
 // audio: procedural underwater ambience (no sample files)
 // ============================================================================
 // A fixed Web Audio graph, built on the first click / key / touch and driven by a 10 Hz timer, not the frame loop.
-// Layers: rumble, surface wash, water rush (follows camera speed), drone, bubbles, chimes and distant whale calls.
+// Layers: rumble, surface wash, water rush (follows camera speed), waves (Kritzel-Riff; the original had a drone),
+// bubbles, chimes and distant whale calls.
 let AC, OUT, WET, muted = (() => { try { return localStorage.getItem('kritzelriff.ton') === 'aus'; } catch (e) { return false; } })(); // Kritzel-Riff: mute is remembered
 const VOL = 0.78; // master level: about -18.5 LUFS, peaks near -5.5 dBFS
 function mkSound(ac) {
@@ -22,13 +23,13 @@ function mkSound(ac) {
   const out = OUT = G(0, lim), wet = WET = N(ConvolverNode, { buffer: ir }, out);
   const src = (playbackRate, ...to) => N(AudioBufferSourceNode, { buffer: nb, loop: true, playbackRate }, ...to);
   // rumble
-  const rum = G(0.34, out); src(1, BQ('lowpass', 150, 0.7, rum)); lfo(0.07, 0.11, rum.gain); lfo(0.113, 0.08, rum.gain);
+  const rum = G(0.24, out); src(1, BQ('lowpass', 150, 0.7, rum)); lfo(0.07, 0.11, rum.gain); lfo(0.113, 0.08, rum.gain);
   // surface wash + water rush: the same noise played at another speed, so the loops never line up
   const wash = G(0.25, out), wave = G(1, wash), rush = G(0, out), rushF = BQ('bandpass', 300, 0.9, rush);
   src(0.63, BQ('bandpass', 420, 0.5, wave), rushF); lfo(0.09, 0.3, wave.gain); lfo(0.151, 0.25, wave.gain);
-  // drone: stacked fifths on D, each note a pair of slightly detuned sines that slowly beat
-  const pad = G(1, out, G(1.5, wet));
-  [73.42, 110, 164.81, 246.94, 369.99].forEach((f, i) => { const g = G(0.022 - i * 0.003, pad); N(OscillatorNode, { frequency: f }, g); N(OscillatorNode, { frequency: f + rr(0.03, 0.11) }, g); });
+  // Kritzel-Riff: instead of the original's drone, muffled waves rolling in overhead: the brown noise through a
+  // low-pass that swells every 6-10 s and opens a little at each crest
+  const surf = G(0, out, G(0.5, wet)), surfF = BQ('lowpass', 240, 0.5, surf); src(0.81, surfF);
   // pooled voices: oscillator -> envelope -> pan -> dry + reverb
   const pool = (n, send, type) => Array.from({ length: n }, () => { const p = N(StereoPannerNode, {}, out, G(send, wet)), g = G(0, p); return { p, g, o: N(OscillatorNode, { type }, g) }; });
   const bub = pool(4, 0.12), chime = pool(3, 1.2), whale = pool(2, 2, 'triangle');
@@ -40,7 +41,7 @@ function mkSound(ac) {
     g.setValueAtTime(0, t); g.linearRampToValueAtTime(vol, t + att); g.setTargetAtTime(0, t + att, (dur - att) / 5);
   };
   const NOTES = [0, 2, 5, 7, 9, 12, 14, 17, 19]; // D major pentatonic, in semitones above A4
-  let lt = ac.currentTime, tB = lt + 1.5, tC = lt + 5, tW = lt + 12, lx = F[CX], ly = F[CY], lz = F[CZ];
+  let tS = ac.currentTime + 1, lt = ac.currentTime, tB = lt + 1.5, tC = lt + 5, tW = lt + 12, lx = F[CX], ly = F[CY], lz = F[CZ];
   out.gain.setTargetAtTime(muted ? 0 : VOL, lt, 1);
   return () => {
     const now = ac.currentTime, t = now + 0.05, dt = now - lt;
@@ -50,6 +51,12 @@ function mkSound(ac) {
     lt = now; lx = F[CX]; ly = F[CY]; lz = F[CZ];
     rush.gain.setTargetAtTime(0.5 * pow(min(v / 26, 1), 1.2), t, 0.3); rushF.frequency.setTargetAtTime(220 + v * 14, t, 0.3);
     const s = clamp(1 + ly / 30, 0, 1); wash.gain.setTargetAtTime(0.25 + 0.55 * s * s, t, 0.5);
+    if (t > tS) { // the next wave: it builds up, breaks dull and dark, and runs out (louder nearer the surface)
+      const d = rr(6, 10), up = d * rr(0.35, 0.45), pk = rr(0.3, 0.5) * (0.55 + 0.45 * s), g = surf.gain, f = surfF.frequency;
+      g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(pk, t + up); g.linearRampToValueAtTime(0.04, t + d);
+      f.cancelScheduledValues(t); f.setValueAtTime(f.value, t); f.linearRampToValueAtTime(rr(420, 560), t + up); f.linearRampToValueAtTime(200, t + d);
+      tS = t + d - rr(0.5, 2);
+    }
     if (t > tB) { // a burst of 1-6 bubbles: short rising blips, smaller bubbles higher and shorter
       let tt = t;
       for (let n = 1 + rnd() * rnd() * 6 | 0; n--;) { const f = rr(380, 1300); play(bub, tt, f, f * rr(1.4, 2.2), 0.05 + 40 / f, rr(0.03, 0.08), 0.006); tt += rr(0.07, 0.2); }

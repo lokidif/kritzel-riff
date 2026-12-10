@@ -214,12 +214,13 @@ function kMake(r, bk) {
 // in its wake (a.cs metres behind), so the colony drifts as one long chain. Worked out again whenever the list changes.
 function kChains() {
   KR.cd = false;
-  const G = new Map();
-  for (const a of KR.all) { a.lead = null; a.ci = 0; if (a.base !== 'chain') continue; const k = a.rec.kette || a.id; if (!G.has(k)) G.set(k, []); G.get(k).push(a); }
+  const G = new Map(); KR.nCh = 0;
+  for (const a of KR.all) { a.lead = null; a.ci = 0; a.pre = null; if (a.base !== 'chain') continue; const k = a.rec.kette || a.id; if (!G.has(k)) G.set(k, []); G.get(k).push(a); }
   for (const g of G.values()) {
     g.sort((x, y) => x.born - y.born || (x.id < y.id ? -1 : 1));
-    let c = 0;
-    g.forEach((a, i) => { if (i) c += (g[i - 1].size * g[i - 1].asp + a.size * a.asp) * 0.45; a.lead = g[0]; a.ci = i; a.cs = c; a.cn = g.length; a.zone = g[0].zone; });
+    let c = 0; if (g.length > 1) KR.nCh++;
+    // a little space between the parts, for the stem that joins them (kStems)
+    g.forEach((a, i) => { if (i) c += (g[i - 1].size * g[i - 1].asp + a.size * a.asp) * 0.5 + 0.35; a.lead = g[0]; a.ci = i; a.cs = c; a.cn = g.length; a.zone = g[0].zone; a.pre = i ? g[i - 1] : null; });
   }
 }
 // its character: chosen in the form, or one picked from its id
@@ -405,7 +406,7 @@ function krUpdate(dt) {
       a.pf += (want - a.pf) * (1 - exp(-dt * (want > a.pf ? 6 : 0.4)));
       a.sz *= 1 + 0.85 * a.pf; a.sq += 0.14 * a.pf; if (a.pf > 0.5 && !(a.yum > KT)) a.emo = '!';
     }
-    a.glow = clamp(1 - age / 25, 0, 1) * 0.8 + (KR.sel === a.id ? 0.35 + 0.15 * sin(KT * 4) : 0) + (a.yum > KT ? 0.25 * sstep(0, 0.3, a.yum - KT) : 0);
+    a.glow = clamp(1 - age / 25, 0, 1) * 0.8 + (a.base === 'chain' ? 0.55 + 0.45 * sin(KT * 2.2 - (a.ci | 0) * 0.9 + (a.lead || a).ph) : 0) + (KR.sel === a.id ? 0.35 + 0.15 * sin(KT * 4) : 0) + (a.yum > KT ? 0.25 * sstep(0, 0.3, a.yum - KT) : 0);
     // calling out its recorded sound: it wobbles and lights up a little
     if (a.tk1 > tn) { const e = min(1, (tn - a.tk0) * 8, (a.tk1 - tn) * 5); a.sq += sin((tn - a.tk0) * 21) * 0.11 * e; a.glow += 0.2 * e; }
     kFace(a, dt);
@@ -454,8 +455,12 @@ function kChainStep(a, dt) {
   const s = Ld.s - (Ld === a ? 0 : a.cs);
   kAt(Ld, s, B); kAt(Ld, s + 0.6, KP2); kAt(Ld, s - 0.6, KP3);
   let tx = KP2[0] - KP3[0], ty = KP2[1] - KP3[1], tz = KP2[2] - KP3[2]; const hl = hypot(tx, tz); if (abs(ty) > hl * 0.5) ty = Math.sign(ty) * hl * 0.5;
-  a.P[0] = B[0]; a.P[1] = B[1] + sin(KT * 0.31 + Ld.ph - s * 0.35) * 0.4; a.P[2] = B[2];
-  kFrame(a, tx, ty, tz, 0, 1, 0);
+  // it snakes: a wave runs from the first part down the chain, sideways and a little up and down
+  const sl = sin(KT * 0.9 + Ld.ph - s * 0.75) * 0.55, sx = -tz / (hl || 1), sz = tx / (hl || 1);
+  a.P[0] = B[0] + sx * sl; a.P[1] = B[1] + sin(KT * 0.31 + Ld.ph - s * 0.35) * 0.4 + cos(KT * 0.9 + Ld.ph - s * 0.75) * 0.15; a.P[2] = B[2] + sz * sl;
+  // heading along the wave, so each part turns with the bend
+  const k = cos(KT * 0.9 + Ld.ph - s * 0.75) * 0.75 * 0.55;
+  kFrame(a, tx + sx * k * hl, ty, tz + sz * k * hl, 0, 1, 0);
   a.sq = sin(KT * 1.4 + Ld.ph - (Ld === a ? 0 : a.ci) * 0.8) * 0.06; a.emo = '';
 }
 // How an animal reacts when you swim near, by its character. Curious ones come over and stay a little in front of
@@ -607,7 +612,25 @@ function kTourPick(c) {
   for (const a of left) { const d = hypot(a.P[0] - from[0], a.P[1] - from[1], a.P[2] - from[2]); if (d < bd) { bd = d; best = a; } }
   return best;
 }
-function kTourSet(c, a) { c.seen.add(a.id); c.id = a.id; c.t0 = KT; c.cut = 0; c.aim = 1; krTourShow(c, a); }
+function kTourSet(c, a) {
+  if (c.id && c.id !== a.id && !c.back) (c.hist || (c.hist = [])).push(c.id); // the way back (arrow left)
+  c.back = 0; c.seen.add(a.id); c.id = a.id; c.t0 = KT; c.cut = 0; c.aim = 1; krTourShow(c, a); }
+// back to the one before (arrow left in the tour)
+function krTourBack() {
+  const c = KR.cam; if (!c || c.m !== 'tour' || c.cut || !c.hist) return;
+  let a = null; while (c.hist.length && !a) a = KR.byId.get(c.hist.pop()) || null;
+  if (!a) return;
+  c.back = 1; c.cut = 1; krFade(() => { kTourSet(c, a); c.snap = 1; });
+}
+// the arrow keys: the next or the previous resident; in the tour its own order, otherwise the order they came in
+// (a siphonophore once, at its first part), the camera following each
+function krStep(dir) {
+  const c = KR.cam;
+  if (c && c.m === 'tour') { if (dir > 0) krTourNext(); else krTourBack(); return; }
+  const all = KR.all.filter((a) => !(a.ci > 0)).sort((a, b) => a.born - b.born); if (!all.length) return;
+  const cur = c && c.m === 'follow' ? all.findIndex((a) => a.id === c.id) : -1;
+  krFollow(all[cur < 0 ? (dir > 0 ? 0 : all.length - 1) : (cur + dir + all.length) % all.length].id);
+}
 // on to the next one (also the tour bar's "Weiter")
 function krTourNext() {
   const c = KR.cam; if (!c || c.m !== 'tour' || c.cut) return;
@@ -744,8 +767,8 @@ function krLabels() {
     const a = KR.all[i];
     if (!a.lab) { a.lab = document.createElement('span'); a.lab.textContent = a.rec.name; a.lab.style.opacity = 0; box.appendChild(a.lab); }
     let op = 0;
-    // the mood sign (?, !, a heart, z) shows even with names off, then without the name
-    const em = menu ? '' : a.emo;
+    // the mood sign (?, !, a heart, z) goes with the names: names off, signs off too
+    const em = menu || !KR.names ? '' : a.emo;
     if (em !== a.lem) { a.lem = em; if (em) a.lab.dataset.emo = em; else delete a.lab.dataset.emo; }
     // the one the round trip looks at shows its name even with names off
     const foc = KR.cam && KR.cam.m === 'fly' && KR.cam.tgt === a.id;
@@ -770,10 +793,11 @@ function krLabels() {
 const KFC = ['#ffd27a', '#f2933d', '#d8683a'];
 function kFoodDraw(cw, ch, asp) {
   const cv = $('food'), x = cv.getContext('2d'), dpr = min(devicePixelRatio || 1, 2), w = Math.round(cw * dpr), h = Math.round(ch * dpr);
-  if (!KFL.length && !cv.dirty) return;
+  if (!KFL.length && !cv.dirty && !KR.nCh) return;
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-  x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, w, h); cv.dirty = KFL.length > 0;
+  x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, w, h); cv.dirty = KFL.length > 0 || KR.nCh > 0;
   if (menu) return;
+  if (KR.nCh) kStems(x, w, h, asp, dpr);
   for (const f of KFL) {
     const px = f.x - F[CX], py = f.y - F[CY], pz = f.z - F[CZ], zf = px * F[FX] + py * F[FY] + pz * F[FZ];
     if (zf < 0.3 || zf > 30) continue;
@@ -785,6 +809,43 @@ function kFoodDraw(cw, ch, asp) {
     x.fillStyle = KFC[f.c]; x.beginPath(); x.arc(0, 0, 1, 0, TAU); x.fill();
   }
   x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1;
+}
+// The glowing stem of each siphonophore, from the back of one part to the front of the next, sagging and swaying,
+// with a few short tentacles hanging from it. Drawn over the scene like the flakes; left out where the rock hides
+// either end, and fading into the distance.
+const KSP = [0, 0, 0], KSQ = [0, 0, 0];
+function kProj(px, py, pz, w, h, asp, o) {
+  px -= F[CX]; py -= F[CY]; pz -= F[CZ];
+  const zf = px * F[FX] + py * F[FY] + pz * F[FZ]; o[2] = zf; if (zf < 0.3) return false;
+  o[0] = ((px * F[RX] + pz * F[RZ]) / (zf * TANH * asp) * 0.5 + 0.5) * w; o[1] = (0.5 - (px * F[UX] + py * F[UY] + pz * F[UZ]) / (zf * TANH) * 0.5) * h;
+  return true;
+}
+function kStems(x, w, h, asp, dpr) {
+  x.save(); x.lineCap = 'round'; x.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < KR.all.length; i++) {
+    const a = KR.all[i], p = a.pre;
+    if (!p || !a.vis || !p.vis) continue;
+    const d = hypot(a.P[0] - F[CX], a.P[1] - F[CY], a.P[2] - F[CZ]); if (d > 32) continue;
+    if ((KR.fr + i) % 8 === 0) a.socc = kOcc(a, d) || kOcc(p, max(d, 1));
+    if (a.socc) continue;
+    const lp = p.sz * p.asp * 0.42, la = a.sz * a.asp * 0.42; // just inside each drawing's outline
+    if (!kProj(p.P[0] - p.T[0] * lp, p.P[1] - p.T[1] * lp + p.sz * 0.15, p.P[2] - p.T[2] * lp, w, h, asp, KSP) ||
+        !kProj(a.P[0] + a.T[0] * la, a.P[1] + a.T[1] * la + a.sz * 0.15, a.P[2] + a.T[2] * la, w, h, asp, KSQ)) continue;
+    const zf = (KSP[2] + KSQ[2]) / 2, px = h / (zf * TANH * 2), al = clamp(1.25 - d / 26, 0, 1); // px: pixels per metre there
+    const pulse = 0.6 + 0.4 * sin(KT * 2.2 - a.ci * 0.9 + (a.lead || a).ph);
+    const mx = (KSP[0] + KSQ[0]) / 2 + sin(KT * 1.3 + i) * 0.08 * px, my = (KSP[1] + KSQ[1]) / 2 + 0.22 * px;
+    x.globalAlpha = al * (0.55 + 0.45 * pulse); x.shadowColor = '#7ff3ff'; x.shadowBlur = 0.25 * px;
+    x.strokeStyle = '#9ff6ff'; x.lineWidth = max(0.045 * px, 1.2 * dpr);
+    x.beginPath(); x.moveTo(KSP[0], KSP[1]); x.quadraticCurveTo(mx, my, KSQ[0], KSQ[1]); x.stroke();
+    // tentacles: three thin threads from the stem, swaying
+    x.lineWidth = max(0.018 * px, 0.8 * dpr); x.strokeStyle = '#c9a7ff'; x.shadowColor = '#b48cff';
+    for (let k = 1; k <= 3; k++) {
+      const t = k / 4, u = 1 - t, sx = u * u * KSP[0] + 2 * u * t * mx + t * t * KSQ[0], sy = u * u * KSP[1] + 2 * u * t * my + t * t * KSQ[1];
+      const sw = sin(KT * 1.7 + k * 2.1 + i) * 0.12 * px, len = (0.35 + 0.15 * k % 2) * px;
+      x.beginPath(); x.moveTo(sx, sy); x.quadraticCurveTo(sx + sw, sy + len * 0.5, sx + sw * 1.8, sy + len); x.stroke();
+    }
+  }
+  x.restore();
 }
 // the animal under a point of the canvas (CSS pixels), or null
 function krPickAt(px, py) {

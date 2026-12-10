@@ -47,6 +47,8 @@ function krKey(code) {
   else if (code === 'KeyG') kFeed();
   else if (code === 'KeyB') kOpen('pList');
   else if (code === 'KeyF') krFull();
+  else if (code === 'ArrowRight') krStep(1);
+  else if (code === 'ArrowLeft') krStep(-1);
 }
 // F: fullscreen, F again: only the reef (html.rein hides every button, name and panel), F a third time: back
 function krFull() {
