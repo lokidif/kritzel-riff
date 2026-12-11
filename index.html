@@ -316,7 +316,12 @@ body:not(.g) #food { display: none; }
 #toast.show { transform: translate(-50%, 0); pointer-events: auto; }
 #toast button { min-height: 2.4em; padding: .35em .9em; border-radius: 2em; background: #03222d; color: #e8fbff; box-shadow: none; }
 #lic { max-width: 38em; padding: 1.5em; border: 0; border-radius: 1em; background: #03131c; color: #e8fbff; box-shadow: 0 0 0 1px #7ff3ff60, 0 1em 4em #000; }
-#lic::backdrop { background: #000a; }
+#lic::backdrop, #pw::backdrop { background: #000a; }
+#pw { width: 21em; max-width: calc(100% - 2em); box-sizing: border-box; padding: 1.3em; border: 0; border-radius: 1em; background: #03131c; color: #e8fbff; box-shadow: 0 0 0 1px #7ff3ff60, 0 1em 4em #000; font: 600 1em/1.4 var(--kf); }
+#pw b { display: block; font-size: 1.1em; } #pw p { margin: .4em 0 .9em; color: var(--mute); font-weight: 500; } #pw p.bad { color: #ffb0a8; }
+#pw input { width: 100%; box-sizing: border-box; min-height: 2.75em; padding: .55em .85em; border: 0; border-radius: .75em; background: #e8fbff; color: #03222d; font: 600 max(16px, 1em) var(--kf); }
+#pw div { display: flex; gap: .6em; margin-top: .9em; } #pw button { flex: 1; min-height: 2.75em; border: 0; border-radius: .75em; background: #7ff3ff12; box-shadow: inset 0 0 0 1px #7ff3ff38; color: #e8fbff; font: 700 .95em var(--kf); cursor: pointer; }
+#pw #pwOk { background: linear-gradient(var(--c1), var(--c2)); color: #3a1500; box-shadow: none; }
 #lic pre { margin: 0 0 1em; white-space: pre-wrap; font: 500 .72em/1.5 ui-monospace, Consolas, monospace; -webkit-user-select: text; user-select: text; }
 @media (pointer: coarse) {
   #tb button { min-width: 4.6em; padding: .5em .5em .45em; }
@@ -520,6 +525,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.</pre><button id=licX>Schließen</button></dialog>
+<dialog id=pw><form><b>Dieses Riff hat ein Mitmach-Passwort</b><p id=pwNote></p><input type=password id=pwIn placeholder=Mitmach-Passwort autocomplete=off autocapitalize=off><div><button type=button id=pwNo>Abbrechen</button><button id=pwOk>Weiter</button></div></form></dialog>
 <pre id=i></pre>
 <script>
 (async()=>{// ============================================================================
@@ -858,6 +864,21 @@ async function kStoreStart(onList, onNew) {
     await kLocalLoad(false);
   } catch (e) { console.warn('Lokaler Speicher nicht verfügbar:', e); KST.kind = 'none'; KST.on && KST.on([]); }
 }
+// Ask for the Mitmach-Passwort in the page itself. (window.prompt is not shown by every phone browser: the ones
+// inside QR scanners and messengers answer it with nothing at once.) Gives the password, or null if called off.
+function kAskPass(wrong) {
+  const d = document.getElementById('pw'), inp = document.getElementById('pwIn'), note = document.getElementById('pwNote');
+  if (!d || !d.showModal) return Promise.resolve(window.prompt('Dieses Riff hat ein Mitmach-Passwort. Bitte eingeben:'));
+  return new Promise((res) => {
+    note.textContent = wrong ? 'Das Passwort stimmt nicht. Bitte noch einmal versuchen.' : 'Gib es ein, um dein Tier ins Riff zu setzen. Das ist nur beim ersten Mal nötig.';
+    note.className = wrong ? 'bad' : ''; inp.value = '';
+    let out = null;
+    d.querySelector('form').onsubmit = (e) => { e.preventDefault(); out = inp.value.trim() || null; d.close(); };
+    document.getElementById('pwNo').onclick = () => d.close();
+    d.onclose = () => res(out);
+    d.showModal(); inp.focus();
+  });
+}
 async function kStoreAdd(rec) {
   rec = { name: rec.name, img: rec.img, face: rec.face, move: rec.move, home: rec.home, born: Date.now(), ...(rec.snd ? { snd: rec.snd } : {}), ...(rec.rig ? { rig: rec.rig } : {}), ...(rec.von ? { von: rec.von } : {}), ...(rec.trait ? { trait: rec.trait } : {}), ...(rec.kette ? { kette: rec.kette } : {}) };
   KST.mine = Date.now(); // the reef follows an animal added on this screen
@@ -868,11 +889,13 @@ async function kStoreAdd(rec) {
     let { error } = await KST.sb.from('tiere').insert(row);
     // turned away by the rules: this reef has a Mitmach-Passwort (supabase.sql), asked once per browser
     if (error && error.code === '42501') {
-      const pw = window.prompt('Dieses Riff hat ein Mitmach-Passwort. Bitte eingeben:');
-      if (!pw) throw Object.assign(new Error('Kein Passwort'), { code: 'passwort' });
-      const { data: ok, error: e2 } = await KST.sb.rpc('riff_beitreten', { code: pw });
-      if (e2) throw e2;
-      if (!ok) throw Object.assign(new Error('Falsches Passwort'), { code: 'passwort' });
+      for (let wrong = false; ; wrong = true) { // until it is right or called off
+        const pw = await kAskPass(wrong);
+        if (!pw) throw Object.assign(new Error('Kein Passwort'), { code: 'passwort' });
+        const { data: ok, error: e2 } = await KST.sb.rpc('riff_beitreten', { code: pw });
+        if (e2) throw e2;
+        if (ok) break;
+      }
       ({ error } = await KST.sb.from('tiere').insert(row));
     }
     if (error) throw error;
@@ -934,7 +957,7 @@ async function kSupaStart() {
 }
 async function kSupaSignIn() {
   const { data, error } = await KST.sb.auth.signInAnonymously();
-  if (error) { console.warn('Anmeldung bei Supabase:', error); KST.canWrite = false; KST.on && KST.on(KST.recs); throw error; }
+  if (error) { console.warn('Anmeldung bei Supabase:', error); KST.canWrite = false; KST.on && KST.on(KST.recs); throw Object.assign(new Error('Anmeldung ging nicht'), { code: 'anmeldung', cause: error }); }
   KST.me = data.user.id; KST.canWrite = true; KST.on && KST.on(KST.recs); kSupaRole();
 }
 // is this browser unlocked as the reef's owner (table riff_verwalter, see supabase.sql)?
@@ -1530,7 +1553,7 @@ function kAddInit(onDone) {
       fresh(); onDone && onDone();
     } catch (e) {
       console.warn(e);
-      kToast(e && e.code === 'quota_exceeded' ? 'Das Riff ist voll' : e && e.code === 'passwort' ? 'Ohne das richtige Mitmach-Passwort geht es nicht' : editing ? 'Ändern ging nicht – darfst du dieses Tier ändern?' : 'Speichern ging nicht – hast du Zugriff auf dieses Riff?');
+      kToast(e && e.code === 'quota_exceeded' ? 'Das Riff ist voll' : e && e.code === 'passwort' ? 'Ohne das Mitmach-Passwort geht es nicht' : e && e.code === 'anmeldung' ? 'Anmeldung beim Riff ging nicht – Seite neu laden und noch einmal versuchen' : editing ? 'Ändern ging nicht – darfst du dieses Tier ändern?' : 'Speichern ging nicht – hast du Zugriff auf dieses Riff?');
     }
     busy = false; kq('bRelease').disabled = KST.canWrite === false;
   };

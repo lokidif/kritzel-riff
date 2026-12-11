@@ -221,7 +221,7 @@ function kAddInit(onDone) {
       fresh(); onDone && onDone();
     } catch (e) {
       console.warn(e);
-      kToast(e && e.code === 'quota_exceeded' ? 'Das Riff ist voll' : e && e.code === 'passwort' ? 'Ohne das richtige Mitmach-Passwort geht es nicht' : editing ? 'Ändern ging nicht – darfst du dieses Tier ändern?' : 'Speichern ging nicht – hast du Zugriff auf dieses Riff?');
+      kToast(e && e.code === 'quota_exceeded' ? 'Das Riff ist voll' : e && e.code === 'passwort' ? 'Ohne das Mitmach-Passwort geht es nicht' : e && e.code === 'anmeldung' ? 'Anmeldung beim Riff ging nicht – Seite neu laden und noch einmal versuchen' : editing ? 'Ändern ging nicht – darfst du dieses Tier ändern?' : 'Speichern ging nicht – hast du Zugriff auf dieses Riff?');
     }
     busy = false; kq('bRelease').disabled = KST.canWrite === false;
   };

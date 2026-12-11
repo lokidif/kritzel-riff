@@ -104,6 +104,21 @@ async function kStoreStart(onList, onNew) {
     await kLocalLoad(false);
   } catch (e) { console.warn('Lokaler Speicher nicht verfügbar:', e); KST.kind = 'none'; KST.on && KST.on([]); }
 }
+// Ask for the Mitmach-Passwort in the page itself. (window.prompt is not shown by every phone browser: the ones
+// inside QR scanners and messengers answer it with nothing at once.) Gives the password, or null if called off.
+function kAskPass(wrong) {
+  const d = document.getElementById('pw'), inp = document.getElementById('pwIn'), note = document.getElementById('pwNote');
+  if (!d || !d.showModal) return Promise.resolve(window.prompt('Dieses Riff hat ein Mitmach-Passwort. Bitte eingeben:'));
+  return new Promise((res) => {
+    note.textContent = wrong ? 'Das Passwort stimmt nicht. Bitte noch einmal versuchen.' : 'Gib es ein, um dein Tier ins Riff zu setzen. Das ist nur beim ersten Mal nötig.';
+    note.className = wrong ? 'bad' : ''; inp.value = '';
+    let out = null;
+    d.querySelector('form').onsubmit = (e) => { e.preventDefault(); out = inp.value.trim() || null; d.close(); };
+    document.getElementById('pwNo').onclick = () => d.close();
+    d.onclose = () => res(out);
+    d.showModal(); inp.focus();
+  });
+}
 async function kStoreAdd(rec) {
   rec = { name: rec.name, img: rec.img, face: rec.face, move: rec.move, home: rec.home, born: Date.now(), ...(rec.snd ? { snd: rec.snd } : {}), ...(rec.rig ? { rig: rec.rig } : {}), ...(rec.von ? { von: rec.von } : {}), ...(rec.trait ? { trait: rec.trait } : {}), ...(rec.kette ? { kette: rec.kette } : {}) };
   KST.mine = Date.now(); // the reef follows an animal added on this screen
@@ -114,11 +129,13 @@ async function kStoreAdd(rec) {
     let { error } = await KST.sb.from('tiere').insert(row);
     // turned away by the rules: this reef has a Mitmach-Passwort (supabase.sql), asked once per browser
     if (error && error.code === '42501') {
-      const pw = window.prompt('Dieses Riff hat ein Mitmach-Passwort. Bitte eingeben:');
-      if (!pw) throw Object.assign(new Error('Kein Passwort'), { code: 'passwort' });
-      const { data: ok, error: e2 } = await KST.sb.rpc('riff_beitreten', { code: pw });
-      if (e2) throw e2;
-      if (!ok) throw Object.assign(new Error('Falsches Passwort'), { code: 'passwort' });
+      for (let wrong = false; ; wrong = true) { // until it is right or called off
+        const pw = await kAskPass(wrong);
+        if (!pw) throw Object.assign(new Error('Kein Passwort'), { code: 'passwort' });
+        const { data: ok, error: e2 } = await KST.sb.rpc('riff_beitreten', { code: pw });
+        if (e2) throw e2;
+        if (ok) break;
+      }
       ({ error } = await KST.sb.from('tiere').insert(row));
     }
     if (error) throw error;
@@ -180,7 +197,7 @@ async function kSupaStart() {
 }
 async function kSupaSignIn() {
   const { data, error } = await KST.sb.auth.signInAnonymously();
-  if (error) { console.warn('Anmeldung bei Supabase:', error); KST.canWrite = false; KST.on && KST.on(KST.recs); throw error; }
+  if (error) { console.warn('Anmeldung bei Supabase:', error); KST.canWrite = false; KST.on && KST.on(KST.recs); throw Object.assign(new Error('Anmeldung ging nicht'), { code: 'anmeldung', cause: error }); }
   KST.me = data.user.id; KST.canWrite = true; KST.on && KST.on(KST.recs); kSupaRole();
 }
 // is this browser unlocked as the reef's owner (table riff_verwalter, see supabase.sql)?
